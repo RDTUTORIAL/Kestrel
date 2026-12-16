@@ -170,6 +170,7 @@ int kestrel_logo_probe(struct kestrel *k)
 	k->logo_mc.led_cdev.max_brightness = 100;
 	k->logo_mc.led_cdev.brightness = k->logo.brightness;
 	k->logo_mc.led_cdev.brightness_set_blocking = logo_led_set;
+	k->logo_mc.led_cdev.flags |= LED_RETAIN_AT_SHUTDOWN;
 	return devm_led_classdev_multicolor_register(k->dev, &k->logo_mc);
 }
 

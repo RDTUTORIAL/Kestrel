@@ -346,6 +346,7 @@ static int kbd_probe_rgb(struct kestrel *k)
 	k->kbd_bl.max_brightness = 100;
 	k->kbd_bl.brightness = k->kbd.brightness;
 	k->kbd_bl.brightness_set_blocking = kbd_bl_set;
+	k->kbd_bl.flags |= LED_RETAIN_AT_SHUTDOWN;
 	ret = devm_led_classdev_register(k->dev, &k->kbd_bl);
 	if (ret)
 		return ret;
@@ -368,6 +369,7 @@ static int kbd_probe_rgb(struct kestrel *k)
 		zone->mc.led_cdev.max_brightness = 255;
 		zone->mc.led_cdev.brightness = 255;
 		zone->mc.led_cdev.brightness_set_blocking = kbd_zone_set;
+		zone->mc.led_cdev.flags |= LED_RETAIN_AT_SHUTDOWN;
 		ret = devm_led_classdev_multicolor_register(k->dev, &zone->mc);
 		if (ret)
 			return ret;
