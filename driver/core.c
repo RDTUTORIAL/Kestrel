@@ -82,6 +82,8 @@ static int kestrel_probe(struct platform_device *pdev)
 		return ret;
 
 	kestrel_log_caps(k);
+	if (!k->caps)
+		return -ENODEV;
 	return 0;
 }
 
