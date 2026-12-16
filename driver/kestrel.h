@@ -94,4 +94,9 @@ extern const struct attribute_group kestrel_kbd_group;
 int kestrel_kbd_probe(struct kestrel *k);
 void kestrel_kbd_resume(struct kestrel *k);
 
+/* battery.c */
+extern const struct attribute_group kestrel_battery_group;
+int kestrel_battery_probe(struct kestrel *k);
+void kestrel_battery_resume(struct kestrel *k);
+
 #endif

@@ -77,6 +77,10 @@ static int kestrel_probe(struct platform_device *pdev)
 	if (ret)
 		return ret;
 
+	ret = kestrel_battery_probe(k);
+	if (ret)
+		return ret;
+
 	kestrel_log_caps(k);
 	return 0;
 }
@@ -88,6 +92,7 @@ static int kestrel_resume(struct device *dev)
 	guard(mutex)(&k->lock);
 	kestrel_kbd_resume(k);
 	kestrel_logo_resume(k);
+	kestrel_battery_resume(k);
 	return 0;
 }
 
@@ -96,6 +101,7 @@ static DEFINE_SIMPLE_DEV_PM_OPS(kestrel_pm, NULL, kestrel_resume);
 static const struct attribute_group *kestrel_groups[] = {
 	&kestrel_kbd_group,
 	&kestrel_logo_group,
+	&kestrel_battery_group,
 	NULL
 };
 
