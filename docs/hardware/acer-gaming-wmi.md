@@ -121,4 +121,9 @@ where byte 0 is the status (0 = success).
 - **Method 22 (adaptive charging):** returns code 1, so not supported here.
 
 **Power-off USB charging (APGeAction function 4)**
-- `GetFunction(4)` returns `00 0f 1e`, which reads as state `0x0F` and limit 30 %. Read-only so far.
+- `GetFunction(4)` returns `00 0f 1e`, which reads as state `0x0F` and limit 30 %. Write path verified with the debug module (`a4 2 4` = read, `a 1 <value>` = set; value is limit<<16 | 0x0f04):
+  - read: `00 0f 1e` (limit 30)
+  - set `0x140f04` (limit 20): returns 0, read-back `00 0f 14`
+  - set `0x0f04` (off, limit 0): `AE_NOT_FOUND` (ACPI error in `\_SB.PC00.WMID.WMAA`), read-back unchanged `00 0f 14`
+  - set `0x1e0f04` (limit 30): returns 0, read-back `00 0f 1e`
+  - Result: setting a limit works, but "off" with limit byte 0 is rejected here, so `usb_charging` is read-only in the driver.

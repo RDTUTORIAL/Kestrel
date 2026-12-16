@@ -158,8 +158,39 @@ static ssize_t battery_calibration_store(struct device *dev,
 }
 static DEVICE_ATTR_RW(battery_calibration);
 
+static int usb_read(struct kestrel *k, u8 *limit)
+{
+	u32 arg = KESTREL_USB_GET_ARG;
+	u8 out[8];
+	size_t len = sizeof(out);
+	int ret;
+
+	ret = kestrel_wmi_call(k, KESTREL_GUID_APGE, KESTREL_M_APGE_GET,
+			       &arg, sizeof(arg), out, &len);
+	if (ret)
+		return ret;
+	return kestrel_usb_parse(out, len, limit);
+}
+
+static ssize_t usb_charging_show(struct device *dev,
+				 struct device_attribute *attr, char *buf)
+{
+	struct kestrel *k = dev_get_drvdata(dev);
+	u8 limit;
+	int ret;
+
+	guard(mutex)(&k->lock);
+	ret = usb_read(k, &limit);
+	if (ret)
+		return ret;
+	return limit ? sysfs_emit(buf, "%u\n", limit) : sysfs_emit(buf, "off\n");
+}
+
+static DEVICE_ATTR_RO(usb_charging);
+
 static struct attribute *battery_attrs[] = {
 	&dev_attr_battery_calibration.attr,
+	&dev_attr_usb_charging.attr,
 	NULL
 };
 
@@ -169,6 +200,8 @@ static umode_t battery_visible(struct kobject *kobj, struct attribute *attr, int
 
 	if (attr == &dev_attr_battery_calibration.attr)
 		return k->caps & KESTREL_CAP_CALIBRATION ? attr->mode : 0;
+	if (attr == &dev_attr_usb_charging.attr)
+		return k->caps & KESTREL_CAP_USB_CHARGE ? attr->mode : 0;
 	return 0;
 }
 
@@ -180,6 +213,10 @@ const struct attribute_group kestrel_battery_group = {
 int kestrel_battery_probe(struct kestrel *k)
 {
 	struct kestrel_batt_status st;
+	u8 usb_limit;
+
+	if (!usb_read(k, &usb_limit))
+		k->caps |= KESTREL_CAP_USB_CHARGE;
 
 	if (batt_read(k, &st))
 		return 0;
