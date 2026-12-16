@@ -223,7 +223,7 @@ static void test_usb(void)
 	CHECK_EQ(limit, 30);
 	CHECK_EQ(kestrel_usb_parse(got_err, sizeof(got_err), &limit), -EIO);
 	CHECK_EQ(kestrel_usb_parse(got, 2, &limit), -EIO);
-	CHECK_EQ(kestrel_usb_limit_valid(0), 1);
+	CHECK_EQ(kestrel_usb_limit_valid(0), 0);
 	CHECK_EQ(kestrel_usb_limit_valid(20), 1);
 	CHECK_EQ(kestrel_usb_limit_valid(25), 0);
 }

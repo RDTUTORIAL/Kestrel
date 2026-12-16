@@ -190,5 +190,5 @@ int kestrel_usb_parse(const u8 *out, size_t len, u8 *limit)
 
 bool kestrel_usb_limit_valid(unsigned int limit)
 {
-	return limit == 0 || limit == 10 || limit == 20 || limit == 30;
+	return limit == 10 || limit == 20 || limit == 30;
 }

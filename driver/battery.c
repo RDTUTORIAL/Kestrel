@@ -186,7 +186,26 @@ static ssize_t usb_charging_show(struct device *dev,
 	return limit ? sysfs_emit(buf, "%u\n", limit) : sysfs_emit(buf, "off\n");
 }
 
-static DEVICE_ATTR_RO(usb_charging);
+static ssize_t usb_charging_store(struct device *dev,
+				  struct device_attribute *attr,
+				  const char *buf, size_t count)
+{
+	struct kestrel *k = dev_get_drvdata(dev);
+	unsigned int limit;
+	u64 arg;
+	int ret;
+
+	if (kstrtouint(buf, 10, &limit) || !kestrel_usb_limit_valid(limit))
+		return -EINVAL;
+
+	arg = kestrel_usb_set_arg(limit);
+	guard(mutex)(&k->lock);
+	ret = kestrel_wmi_set(k, KESTREL_GUID_APGE, KESTREL_M_APGE_SET,
+			      &arg, sizeof(arg));
+	return ret ? ret : count;
+}
+
+static DEVICE_ATTR_RW(usb_charging);
 
 static struct attribute *battery_attrs[] = {
 	&dev_attr_battery_calibration.attr,

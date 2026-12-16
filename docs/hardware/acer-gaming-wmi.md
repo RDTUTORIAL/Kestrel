@@ -126,4 +126,6 @@ where byte 0 is the status (0 = success).
   - set `0x140f04` (limit 20): returns 0, read-back `00 0f 14`
   - set `0x0f04` (off, limit 0): `AE_NOT_FOUND` (ACPI error in `\_SB.PC00.WMID.WMAA`), read-back unchanged `00 0f 14`
   - set `0x1e0f04` (limit 30): returns 0, read-back `00 0f 1e`
-  - Result: setting a limit works, but "off" with limit byte 0 is rejected here, so `usb_charging` is read-only in the driver.
+  - set `0x0a0f04` (limit 10): returns 0, read-back `00 0f 0a`
+  - set `0x1e0004` (state byte 0): `AE_NOT_FOUND` as well
+  - Result: the floor is settable to 10/20/30; turning the feature off is not supported by this firmware.
