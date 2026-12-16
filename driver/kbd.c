@@ -154,7 +154,7 @@ static ssize_t kbd_speed_store(struct device *dev,
 	u8 speed;
 	int ret;
 
-	ret = kstrtou8(buf, 0, &speed);
+	ret = kstrtou8(buf, 10, &speed);
 	if (ret)
 		return ret;
 	if (speed < 1 || speed > 9)
@@ -255,7 +255,7 @@ static ssize_t kbd_timeout_store(struct device *dev,
 	u8 seconds;
 	int ret;
 
-	ret = kstrtou8(buf, 0, &seconds);
+	ret = kstrtou8(buf, 10, &seconds);
 	if (ret)
 		return ret;
 	if (seconds != 0 && seconds != 30)

@@ -104,7 +104,7 @@ static ssize_t logo_speed_store(struct device *dev,
 	u8 speed;
 	int ret;
 
-	ret = kstrtou8(buf, 0, &speed);
+	ret = kstrtou8(buf, 10, &speed);
 	if (ret)
 		return ret;
 	if (speed < 1 || speed > 5)

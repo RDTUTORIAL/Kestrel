@@ -95,6 +95,10 @@ int kestrel_kbd_parse(const u8 *out, size_t len, struct kestrel_kbd_state *s)
 	s->speed = (out[2] >= 1 && out[2] <= 9) ? out[2] : 5;
 	s->brightness = out[3] > 100 ? 100 : out[3];
 	s->direction = (out[5] >= 1 && out[5] <= 4) ? out[5] : 1;
+	if (out[6] || out[7] || out[8])
+		s->effect_color = (struct kestrel_rgb){ out[6], out[7], out[8] };
+	else
+		s->effect_color = (struct kestrel_rgb){ 255, 255, 255 };
 	return 0;
 }
 

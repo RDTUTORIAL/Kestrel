@@ -82,6 +82,10 @@ static void test_kbd(void)
 		0x00, 0x00, 0x00, 0x64, 0xff, 0x00, 0x00, 0x00,
 		0x00, 0x03, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
 	};
+	const u8 out_breathing[] = {
+		0x00, 0x01, 0x05, 0x64, 0xff, 0x01, 0xff, 0x80,
+		0x00, 0x03, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+	};
 	u8 out_bad[sizeof(out)];
 
 	/* verified: static, brightness 100 */
@@ -118,6 +122,16 @@ static void test_kbd(void)
 	CHECK_EQ(p.brightness, 100);
 	CHECK_EQ(p.speed, 5);
 	CHECK_EQ(p.direction, 1);
+	CHECK_EQ(p.effect_color.r, 255);
+	CHECK_EQ(p.effect_color.g, 255);
+	CHECK_EQ(p.effect_color.b, 255);
+
+	/* verified: breathing with colour 255 128 0 */
+	CHECK_EQ(kestrel_kbd_parse(out_breathing, sizeof(out_breathing), &p), 0);
+	CHECK_EQ(p.effect, KESTREL_KBD_BREATHING);
+	CHECK_EQ(p.effect_color.r, 255);
+	CHECK_EQ(p.effect_color.g, 128);
+	CHECK_EQ(p.effect_color.b, 0);
 
 	memcpy(out_bad, out, sizeof(out));
 	out_bad[9] = 0x00;
