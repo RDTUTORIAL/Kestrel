@@ -84,4 +84,9 @@ int kestrel_wmi_set(struct kestrel *k, const char *guid, u32 method,
 ssize_t kestrel_show_choice(char *buf, const char * const *names, size_t n,
 			    size_t active);
 
+/* logo.c */
+extern const struct attribute_group kestrel_logo_group;
+int kestrel_logo_probe(struct kestrel *k);
+void kestrel_logo_resume(struct kestrel *k);
+
 #endif

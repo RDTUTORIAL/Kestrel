@@ -69,18 +69,27 @@ static int kestrel_probe(struct platform_device *pdev)
 		return ret;
 	platform_set_drvdata(pdev, k);
 
+	ret = kestrel_logo_probe(k);
+	if (ret)
+		return ret;
+
 	kestrel_log_caps(k);
 	return 0;
 }
 
 static int kestrel_resume(struct device *dev)
 {
+	struct kestrel *k = dev_get_drvdata(dev);
+
+	guard(mutex)(&k->lock);
+	kestrel_logo_resume(k);
 	return 0;
 }
 
 static DEFINE_SIMPLE_DEV_PM_OPS(kestrel_pm, NULL, kestrel_resume);
 
 static const struct attribute_group *kestrel_groups[] = {
+	&kestrel_logo_group,
 	NULL
 };
 
