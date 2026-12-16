@@ -120,6 +120,8 @@ where byte 0 is the status (0 = success).
 - **Set (method 21):** input is 8 bytes, `[battery=1, mask, on, 0, 0, 0, 0, 0]`. Mask 1 is the
   80 % limit and mask 2 is calibration. Verified: the limit turned on and back off, and status0
   read back 1 then 0.
+- **Calibration (method 21, mask 2):** on made status1 (byte 4) read 1, off made it 0. Verified with
+  AC connected, and stopped immediately.
 - **Method 22 (adaptive charging):** returns code 1, so not supported here.
 
 **Power-off USB charging (APGeAction function 4)**
@@ -131,3 +133,17 @@ where byte 0 is the status (0 = success).
   - set `0x0a0f04` (limit 10): returns 0, read-back `00 0f 0a`
   - set `0x1e0004` (state byte 0): `AE_NOT_FOUND` as well
   - Result: the floor is settable to 10/20/30; turning the feature off is not supported by this firmware.
+
+**Driver-verified writes (feat/kestrel-wmi-driver)**
+- Logo writes for breathing (3), neon and static effects, and speed were accepted with status 0.
+  The visual check of breathing and neon is pending.
+- Single-zone `SetGamingRgbKb` writes after the full sequence were accepted (status 0). The visual
+  check is pending.
+- Unloading the module with `LED_RETAIN_AT_SHUTDOWN` leaves `GetGamingKBBacklight` and
+  `GetGamingLEDColor` unchanged (5 cycles).
+
+**Not yet verified**
+- The 30 s keyboard timeout, by eye.
+- That the firmware default timeout is 30 s.
+- Whether calibration reads 0 when it ends by itself.
+- Logo effect values 3 and 4, by eye.
