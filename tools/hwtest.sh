@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Interactive hardware test for kestrel_wmi. Run as root on the target laptop
-# with the module loaded. Every feature is restored to its original value.
+# with the module loaded. Settings are restored, except
+# keyboard zone colours and lighting, which are left white/static.
 set -uo pipefail
 
 P=/sys/devices/platform/kestrel-wmi
@@ -28,6 +29,11 @@ if [[ -d $L/kestrel::logo ]]; then
 	ask "Is the lid logo breathing?" && ok "logo effect" || bad "logo effect"
 	wr $P/logo_effect static; wr $L/kestrel::logo/brightness 0
 	ask "Is the lid logo off?" && ok "logo off" || bad "logo off"
+	if [[ -f $P/logo_speed ]]; then
+		o_ls=$(cat $P/logo_speed)
+		wr $P/logo_speed 2 && eq $P/logo_speed 2 "logo speed"
+		wr $P/logo_speed "$o_ls"
+	fi
 	wr $L/kestrel::logo/multi_intensity "$o_col"; wr $P/logo_effect "$o_eff"
 	wr $L/kestrel::logo/brightness "$o_br"
 else
@@ -45,6 +51,11 @@ if [[ -d $L/kestrel::kbd_zone1 ]]; then
 	wr $P/kbd_effect wave; wr $P/kbd_direction left
 	ask "Rainbow wave moving left?" && ok "wave" || bad "wave"
 	wr $P/kbd_effect static
+	o_ec=$(cat $P/kbd_effect_color) o_ks=$(cat $P/kbd_speed)
+	wr $P/kbd_effect_color "255 0 0" && eq $P/kbd_effect_color "255 0 0" "effect colour"
+	wr $P/kbd_effect_color "$o_ec"
+	wr $P/kbd_speed 3 && eq $P/kbd_speed 3 "kbd speed"
+	wr $P/kbd_speed "$o_ks"
 	eq $P/kbd_effect "[static] breathing neon wave shifting zoom meteor twinkling" "effect read-back"
 	for z in 1 2 3 4; do wr $L/kestrel::kbd_zone$z/multi_intensity "255 255 255"; done
 	wr $L/kestrel::kbd_backlight/brightness "$o_br"
@@ -73,7 +84,7 @@ fi
 
 if [[ -w $P/usb_charging ]]; then
 	o_usb=$(cat $P/usb_charging)
-	wr $P/usb_charging 10 && eq $P/usb_charging 10 "usb charging 10"
+	wr $P/usb_charging 20 && eq $P/usb_charging 20 "usb charging 20"
 	wr $P/usb_charging "$o_usb"
 elif [[ -f $P/usb_charging ]]; then
 	cat $P/usb_charging >/dev/null && ok "usb charging read" || bad "usb charging read"
@@ -82,13 +93,25 @@ else
 fi
 
 if [[ ${1:-} == --suspend ]]; then
-	wr $B/charge_control_end_threshold 80
-	for z in 1 2 3 4; do wr $L/kestrel::kbd_zone$z/multi_intensity "0 0 255"; done
+	has_th=0 has_z=0
+	[[ -f $B/charge_control_end_threshold ]] && has_th=1
+	[[ -d $L/kestrel::kbd_zone1 ]] && has_z=1
+	if ((has_th)); then
+		o_th=$(cat $B/charge_control_end_threshold)
+		wr $B/charge_control_end_threshold 80
+	fi
+	if ((has_z)); then
+		for z in 1 2 3 4; do wr $L/kestrel::kbd_zone$z/multi_intensity "0 0 255"; done
+	fi
 	rtcwake -m mem -s 20
-	eq $B/charge_control_end_threshold 80 "limit after resume"
-	ask "Keyboard blue after resume?" && ok "lighting after resume" || bad "lighting after resume"
-	wr $B/charge_control_end_threshold "${o_th:-100}"
-	for z in 1 2 3 4; do wr $L/kestrel::kbd_zone$z/multi_intensity "255 255 255"; done
+	((has_th)) && eq $B/charge_control_end_threshold 80 "limit after resume"
+	if ((has_z)); then
+		ask "Keyboard blue after resume?" && ok "lighting after resume" || bad "lighting after resume"
+	fi
+	((has_th)) && wr $B/charge_control_end_threshold "$o_th"
+	if ((has_z)); then
+		for z in 1 2 3 4; do wr $L/kestrel::kbd_zone$z/multi_intensity "255 255 255"; done
+	fi
 fi
 
 echo "pass=$pass fail=$fail skip=$skip"
