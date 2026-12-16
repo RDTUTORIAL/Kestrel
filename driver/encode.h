@@ -68,4 +68,34 @@ void kestrel_kbd_zone_mask_buf(u8 mask, u8 buf[KESTREL_KBD_BUF_LEN]);
 u64 kestrel_kbd_zone_arg(unsigned int zone, struct kestrel_rgb c);
 int kestrel_kbd_parse(const u8 *out, size_t len, struct kestrel_kbd_state *s);
 
+/* Keyboard idle timeout (APGeAction) */
+#define KESTREL_TIMEOUT_DEFAULT	30	/* firmware behaviour before the first write */
+
+u32 kestrel_timeout_get_arg(u8 hotkey);
+u64 kestrel_timeout_set_arg(u8 hotkey, u8 brightness, u8 seconds);
+int kestrel_timeout_parse(const u8 *out, size_t len, u8 *seconds);
+int kestrel_find_kbd_hotkey(const u8 *raw, size_t len, u8 *hotkey);
+
+/* BatteryControl */
+#define KESTREL_BATT_LIMIT		0x01
+#define KESTREL_BATT_CALIBRATION	0x02
+
+struct kestrel_batt_status {
+	u8 functions;		/* KESTREL_BATT_* supported */
+	bool limit_on;
+	bool calibrating;
+};
+
+void kestrel_batt_query_buf(u8 buf[4]);
+void kestrel_batt_set_buf(u8 mask, bool on, u8 buf[8]);
+int kestrel_batt_parse(const u8 *out, size_t len, struct kestrel_batt_status *st);
+bool kestrel_batt_set_ok(const u8 *out, size_t len);
+
+/* Power-off USB charging (APGeAction function 4) */
+#define KESTREL_USB_GET_ARG	0x04U
+
+u64 kestrel_usb_set_arg(u8 limit);
+int kestrel_usb_parse(const u8 *out, size_t len, u8 *limit);
+bool kestrel_usb_limit_valid(unsigned int limit);
+
 #endif

@@ -128,10 +128,113 @@ static void test_kbd(void)
 	CHECK_EQ(kestrel_kbd_parse(out, 9, &p), -EIO);
 }
 
+/* SMBIOS type 170 as read from /sys/firmware/dmi/entries/170-0/raw on the PHN16-72 */
+static const u8 smbios_170[] = {
+	0xaa, 0x52, 0x19, 0x00, 0x01, 0x08, 0x00, 0x00, 0xef, 0x00, 0x0b, 0x00, 0x0a, 0x00, 0x03, 0x02,
+	0x01, 0x08, 0x41, 0x02, 0x04, 0x00, 0x42, 0x02, 0x20, 0x00, 0x43, 0x02, 0x40, 0x00, 0x44, 0x02,
+	0x08, 0x00, 0x45, 0x02, 0x10, 0x00, 0x48, 0x02, 0x01, 0x00, 0x49, 0x02, 0x02, 0x00, 0x61, 0x02,
+	0x08, 0x00, 0x62, 0x02, 0x01, 0x00, 0x63, 0x02, 0x02, 0x00, 0x64, 0x02, 0x04, 0x00, 0x81, 0x02,
+	0x04, 0x00, 0x83, 0x02, 0x02, 0x00, 0x84, 0x02, 0x08, 0x00, 0x87, 0x02, 0x00, 0x02, 0x88, 0x02,
+	0x00, 0x04,
+};
+
+static void test_timeout(void)
+{
+	const u8 off[] = { 0x00, 0x00, 0x08, 0x00, 0x64, 0x00, 0x00, 0x00 };
+	const u8 thirty[] = { 0x00, 0x00, 0x08, 0x00, 0x64, 0x1e, 0x00, 0x00 };
+	const u8 unset[] = { 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 };
+	const u8 failed[] = { 0x01, 0x00, 0x08, 0x00, 0x64, 0x00, 0x00, 0x00 };
+	u8 seconds = 0xaa;
+	u8 hk = 0;
+	u8 nomatch[sizeof(smbios_170)];
+
+	/* verified */
+	CHECK_EQ(kestrel_timeout_get_arg(0x84), 0x88401U);
+	CHECK_EQ(kestrel_timeout_set_arg(0x84, 100, 0), 0x6400088402ULL);
+	CHECK_EQ(kestrel_timeout_set_arg(0x84, 100, 30), 0x1e6400088402ULL);
+
+	CHECK_EQ(kestrel_timeout_parse(off, sizeof(off), &seconds), 0);
+	CHECK_EQ(seconds, 0);
+	CHECK_EQ(kestrel_timeout_parse(thirty, sizeof(thirty), &seconds), 0);
+	CHECK_EQ(seconds, 30);
+	/* verified: before the first write the firmware returns all zeros */
+	CHECK_EQ(kestrel_timeout_parse(unset, sizeof(unset), &seconds), -ENODATA);
+	CHECK_EQ(kestrel_timeout_parse(failed, sizeof(failed), &seconds), -EIO);
+	CHECK_EQ(kestrel_timeout_parse(off, 5, &seconds), -EIO);
+
+	/* key 0x61 also has bitmap 0x0008 but is outside 0x81..0x9f */
+	CHECK_EQ(kestrel_find_kbd_hotkey(smbios_170, sizeof(smbios_170), &hk), 0);
+	CHECK_EQ(hk, 0x84);
+	CHECK_EQ(kestrel_find_kbd_hotkey(smbios_170, 10, &hk), -EINVAL);
+	memcpy(nomatch, smbios_170, sizeof(nomatch));
+	nomatch[0x48] = 0x00;	/* bitmap of key 0x84 */
+	CHECK_EQ(kestrel_find_kbd_hotkey(nomatch, sizeof(nomatch), &hk), -ENOENT);
+}
+
+static void test_battery(void)
+{
+	u8 q[4], set[8];
+	const u8 want_q[4] = { 0x01, 0x01, 0x00, 0x00 };
+	const u8 want_on[8] = { 0x01, 0x01, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00 };
+	const u8 want_cal_off[8] = { 0x01, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 };
+	const u8 status_off[] = { 0x03, 0x00, 0x00, 0x00, 0x00, 0xff, 0x00, 0x00 };
+	const u8 status_on[] = { 0x03, 0x00, 0x00, 0x01, 0x00, 0xff, 0x00, 0x00 };
+	const u8 status_cal[] = { 0x03, 0x00, 0x00, 0x00, 0x01, 0xff, 0x00, 0x00 };
+	const u8 status_err[] = { 0x03, 0x01, 0x00, 0x00, 0x00, 0xff, 0x00, 0x00 };
+	const u8 set_ok[] = { 0x00, 0x00, 0x00, 0x00 };
+	const u8 set_err[] = { 0x00, 0x01, 0x00, 0x00 };
+	struct kestrel_batt_status st;
+
+	/* verified */
+	kestrel_batt_query_buf(q);
+	CHECK_BYTES(q, want_q, sizeof(q));
+	kestrel_batt_set_buf(KESTREL_BATT_LIMIT, true, set);
+	CHECK_BYTES(set, want_on, sizeof(set));
+	/* vendor-app layout */
+	kestrel_batt_set_buf(KESTREL_BATT_CALIBRATION, false, set);
+	CHECK_BYTES(set, want_cal_off, sizeof(set));
+
+	CHECK_EQ(kestrel_batt_parse(status_off, sizeof(status_off), &st), 0);
+	CHECK_EQ(st.functions, 0x03);
+	CHECK_EQ(st.limit_on, 0);
+	CHECK_EQ(st.calibrating, 0);
+	CHECK_EQ(kestrel_batt_parse(status_on, sizeof(status_on), &st), 0);
+	CHECK_EQ(st.limit_on, 1);
+	CHECK_EQ(kestrel_batt_parse(status_cal, sizeof(status_cal), &st), 0);
+	CHECK_EQ(st.calibrating, 1);
+	CHECK_EQ(kestrel_batt_parse(status_err, sizeof(status_err), &st), -EIO);
+	CHECK_EQ(kestrel_batt_parse(status_off, 4, &st), -EIO);
+
+	CHECK_EQ(kestrel_batt_set_ok(set_ok, sizeof(set_ok)), 1);
+	CHECK_EQ(kestrel_batt_set_ok(set_err, sizeof(set_err)), 0);
+	CHECK_EQ(kestrel_batt_set_ok(set_ok, 1), 0);
+}
+
+static void test_usb(void)
+{
+	const u8 got[] = { 0x00, 0x0f, 0x1e };
+	const u8 got_err[] = { 0x01, 0x0f, 0x1e };
+	u8 limit = 0;
+
+	CHECK_EQ(kestrel_usb_set_arg(30), 0x1e0f04ULL);
+	CHECK_EQ(kestrel_usb_set_arg(0), 0x0f04ULL);
+	/* verified read */
+	CHECK_EQ(kestrel_usb_parse(got, sizeof(got), &limit), 0);
+	CHECK_EQ(limit, 30);
+	CHECK_EQ(kestrel_usb_parse(got_err, sizeof(got_err), &limit), -EIO);
+	CHECK_EQ(kestrel_usb_parse(got, 2, &limit), -EIO);
+	CHECK_EQ(kestrel_usb_limit_valid(0), 1);
+	CHECK_EQ(kestrel_usb_limit_valid(20), 1);
+	CHECK_EQ(kestrel_usb_limit_valid(25), 0);
+}
+
 int main(void)
 {
 	test_logo();
 	test_kbd();
+	test_timeout();
+	test_battery();
+	test_usb();
 	printf("%d checks, %d failures\n", checks, failures);
 	return failures ? 1 : 0;
 }

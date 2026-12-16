@@ -97,3 +97,98 @@ int kestrel_kbd_parse(const u8 *out, size_t len, struct kestrel_kbd_state *s)
 	s->direction = (out[5] >= 1 && out[5] <= 4) ? out[5] : 1;
 	return 0;
 }
+
+u32 kestrel_timeout_get_arg(u8 hotkey)
+{
+	return 0x00080001U | (u32)hotkey << 8;
+}
+
+u64 kestrel_timeout_set_arg(u8 hotkey, u8 brightness, u8 seconds)
+{
+	return 0x02 |
+	       (u64)hotkey << 8 |
+	       (u64)0x08 << 16 |
+	       (u64)brightness << 32 |
+	       (u64)seconds << 40;
+}
+
+int kestrel_timeout_parse(const u8 *out, size_t len, u8 *seconds)
+{
+	u16 mask;
+
+	if (len < 6 || out[0])
+		return -EIO;
+	mask = out[2] | (u16)out[3] << 8;
+	if (!(mask & 0x0008))
+		return -ENODATA;
+	*seconds = out[5];
+	return 0;
+}
+
+int kestrel_find_kbd_hotkey(const u8 *raw, size_t len, u8 *hotkey)
+{
+	size_t end, off;
+
+	if (len < 14 || raw[0] != 170)
+		return -EINVAL;
+	end = raw[1] < len ? raw[1] : len;
+	for (off = 14; off + 4 <= end; off += 4) {
+		u8 key = raw[off];
+		u16 bitmap = raw[off + 2] | (u16)raw[off + 3] << 8;
+
+		if (bitmap == 0x0008 && key >= 0x81 && key <= 0x9f) {
+			*hotkey = key;
+			return 0;
+		}
+	}
+	return -ENOENT;
+}
+
+void kestrel_batt_query_buf(u8 buf[4])
+{
+	buf[0] = 1;	/* battery 1 */
+	buf[1] = 1;	/* function query */
+	buf[2] = 0;
+	buf[3] = 0;
+}
+
+void kestrel_batt_set_buf(u8 mask, bool on, u8 buf[8])
+{
+	memset(buf, 0, 8);
+	buf[0] = 1;
+	buf[1] = mask;
+	buf[2] = on ? 1 : 0;
+}
+
+int kestrel_batt_parse(const u8 *out, size_t len, struct kestrel_batt_status *st)
+{
+	if (len < 5 || out[1] || out[2])
+		return -EIO;
+	st->functions = out[0];
+	st->limit_on = out[3] == 1;
+	st->calibrating = out[4] == 1;
+	return 0;
+}
+
+bool kestrel_batt_set_ok(const u8 *out, size_t len)
+{
+	return len >= 2 && !out[0] && !out[1];
+}
+
+u64 kestrel_usb_set_arg(u8 limit)
+{
+	return 0x04 | (u64)0x0f << 8 | (u64)limit << 16;
+}
+
+int kestrel_usb_parse(const u8 *out, size_t len, u8 *limit)
+{
+	if (len < 3 || out[0])
+		return -EIO;
+	*limit = out[2];
+	return 0;
+}
+
+bool kestrel_usb_limit_valid(unsigned int limit)
+{
+	return limit == 0 || limit == 10 || limit == 20 || limit == 30;
+}
