@@ -231,9 +231,30 @@ static ssize_t kbd_effect_color_store(struct device *dev,
 }
 static DEVICE_ATTR_RW(kbd_effect_color);
 
+/* Hotkey changes move the firmware brightness behind our back; refresh it. */
+static void kbd_read_brightness(struct kestrel *k)
+{
+	u64 arg = 1;
+	u8 out[16];
+	size_t len = sizeof(out);
+
+	if (!(k->caps & KESTREL_CAP_KBD_RGB))
+		return;
+	if (kestrel_wmi_call(k, KESTREL_GUID_GAMING, KESTREL_M_GET_KBBL,
+			     &arg, sizeof(arg), out, &len))
+		return;
+	if (len < 4 || out[0])
+		return;
+	k->kbd.brightness = min_t(u8, out[3], 100);
+	k->kbd_bl.brightness = k->kbd.brightness;
+}
+
 static int kbd_timeout_send(struct kestrel *k, u8 seconds)
 {
-	u64 arg = kestrel_timeout_set_arg(k->hotkey, k->kbd.brightness, seconds);
+	u64 arg;
+
+	kbd_read_brightness(k);
+	arg = kestrel_timeout_set_arg(k->hotkey, k->kbd.brightness, seconds);
 
 	return kestrel_wmi_set(k, KESTREL_GUID_APGE, KESTREL_M_APGE_SET,
 			       &arg, sizeof(arg));
