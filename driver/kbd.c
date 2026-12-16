@@ -11,6 +11,7 @@ static const char * const kbd_effect_names[] = {
 	"static", "breathing", "neon", "wave",
 	"shifting", "zoom", "meteor", "twinkling",
 };
+
 static const char * const kbd_direction_names[] = { "right", "left", "up", "down" };
 static const char * const kbd_zone_names[KESTREL_KBD_ZONES] = {
 	"kestrel::kbd_zone1", "kestrel::kbd_zone2",
