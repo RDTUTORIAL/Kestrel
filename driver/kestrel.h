@@ -89,4 +89,9 @@ extern const struct attribute_group kestrel_logo_group;
 int kestrel_logo_probe(struct kestrel *k);
 void kestrel_logo_resume(struct kestrel *k);
 
+/* kbd.c */
+extern const struct attribute_group kestrel_kbd_group;
+int kestrel_kbd_probe(struct kestrel *k);
+void kestrel_kbd_resume(struct kestrel *k);
+
 #endif
