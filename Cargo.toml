@@ -4,6 +4,7 @@ members = [
     "crates/kestrel-hw",
     "crates/kestrel-core",
     "crates/kestreld",
+    "crates/kestrelctl",
 ]
 
 [workspace.package]
