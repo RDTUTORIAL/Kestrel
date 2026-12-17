@@ -1,8 +1,14 @@
 # Kestrel
 
-Linux controls for Acer gaming laptops: keyboard RGB, lid logo, keyboard
-timeout and battery care. Fans and performance modes are already handled by
-the kernel's own `acer_wmi` driver; Kestrel adds the rest and runs next to it.
+Linux controls for Acer gaming laptops: performance modes, fans, keyboard RGB,
+lid logo and battery care, with profiles that survive reboots and follow the
+charger.
+
+Kestrel has two parts:
+- `kestrel_wmi`, a kernel driver for the lighting and battery features. Fans
+  and performance modes stay with the kernel's own `acer_wmi` driver.
+- `kestreld` and `kestrelctl`, a settings daemon and its command-line client.
+  The daemon keeps profiles and rules, and replaces power-profiles-daemon.
 
 Not affiliated with Acer. "Predator" is a trademark of Acer Inc.
 
@@ -25,6 +31,37 @@ sudo tools/dkms-install.sh
 
 The module then loads automatically at boot on supported models.
 
+## Install (daemon)
+
+Needs Rust (cargo) and polkit. Run as your normal user; the script builds,
+then asks for sudo to install:
+
+```sh
+tools/install-daemon.sh
+```
+
+This installs `kestreld` and `kestrelctl`, starts `kestreld.service`, and
+disables and masks `power-profiles-daemon`. Desktop power-profile switches and
+`powerprofilesctl` keep working through Kestrel. `tools/uninstall-daemon.sh`
+reverses it (`--purge` also removes `/etc/kestrel`).
+
+## Usage
+
+```sh
+kestrelctl status
+kestrelctl mode turbo                        # eco quiet balanced performance turbo
+kestrelctl set fan.cpu=max kbd.zone1=#ff0000 logo.brightness=0
+kestrelctl profile save gaming
+kestrelctl profile apply gaming
+kestrelctl rules on_ac=gaming on_battery=daily
+kestrelctl set battery.charge_limit=80
+kestrelctl get                               # every key and its current value
+```
+
+Settings live in `/etc/kestrel/kestrel.toml`, which can also be edited by hand
+(`kestrelctl reload`). On AC the mode key skips Eco, as the Windows app does;
+turn that off with `kestrelctl rules skip_eco_on_ac=false`.
+
 ## Interface
 
 | What | Where | Values |
@@ -46,7 +83,8 @@ The module then loads automatically at boot on supported models.
 Fans: `/sys/class/hwmon/hwmon*/pwm{1,2}` and `pwm{1,2}_enable` from `acer_wmi`.
 Modes: `/sys/firmware/acpi/platform_profile`.
 
-Settings are not kept across reboots yet; a user-space daemon will do that.
+These files are the driver's interface; with the daemon installed, use
+`kestrelctl` instead so profiles stay in step.
 
 ## Development
 
@@ -54,6 +92,9 @@ Settings are not kept across reboots yet; a user-space daemon will do that.
 make -C tests check     # unit tests for the payload encoders
 make -C driver          # build against the running kernel
 sudo tools/hwtest.sh    # interactive hardware test (module loaded)
+cargo test --workspace  # daemon and CLI tests (needs dbus-daemon)
+cargo clippy --workspace --all-targets -- -D warnings
+sudo tools/daemon-hwtest.sh   # interactive test of the installed daemon
 ```
 
 Before `insmod` of a local build, run `modprobe led-class-multicolor`
@@ -63,4 +104,5 @@ Hardware notes: `docs/hardware/acer-gaming-wmi.md`.
 
 ## License
 
-GPL-2.0. See `LICENSE`.
+The driver is GPL-2.0 (`LICENSE`). The daemon and CLI (`crates/`) are
+GPL-3.0-or-later (`LICENSE-GPL-3.0`).

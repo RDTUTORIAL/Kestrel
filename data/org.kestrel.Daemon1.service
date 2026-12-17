@@ -1,0 +1,5 @@
+[D-BUS Service]
+Name=org.kestrel.Daemon1
+Exec=/bin/false
+User=root
+SystemdService=kestreld.service

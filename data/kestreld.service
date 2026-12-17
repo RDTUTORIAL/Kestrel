@@ -1,0 +1,24 @@
+[Unit]
+Description=Kestrel laptop settings daemon
+After=systemd-modules-load.service
+Conflicts=power-profiles-daemon.service
+
+[Service]
+Type=dbus
+BusName=org.kestrel.Daemon1
+ExecStart=/usr/bin/kestreld
+Restart=on-failure
+ConfigurationDirectory=kestrel
+StateDirectory=kestrel
+ProtectSystem=strict
+ReadWritePaths=/sys
+ProtectHome=yes
+PrivateTmp=yes
+NoNewPrivileges=yes
+RestrictAddressFamilies=AF_UNIX AF_NETLINK
+RestrictRealtime=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target
