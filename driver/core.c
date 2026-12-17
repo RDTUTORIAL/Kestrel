@@ -12,20 +12,18 @@
 
 #include "kestrel.h"
 
-static bool force;
-module_param(force, bool, 0444);
-MODULE_PARM_DESC(force, "Bind on machines not in the DMI allowlist (testing only)");
-
+#define KESTREL_MODEL(vendor, product) { \
+	.ident = vendor " " product, \
+	.matches = { \
+		DMI_EXACT_MATCH(DMI_SYS_VENDOR, vendor), \
+		DMI_EXACT_MATCH(DMI_PRODUCT_NAME, product), \
+	}, \
+},
 static const struct dmi_system_id kestrel_dmi_table[] = {
-	{
-		.ident = "Acer Predator PHN16-72",
-		.matches = {
-			DMI_MATCH(DMI_SYS_VENDOR, "Acer"),
-			DMI_MATCH(DMI_PRODUCT_NAME, "Predator PHN16-72"),
-		},
-	},
+#include "models.h"
 	{ }
 };
+#undef KESTREL_MODEL
 MODULE_DEVICE_TABLE(dmi, kestrel_dmi_table);
 
 ssize_t kestrel_show_choice(char *buf, const char * const *names, size_t n,
@@ -123,7 +121,7 @@ static int __init kestrel_init(void)
 	    !wmi_has_guid(KESTREL_GUID_APGE) ||
 	    !wmi_has_guid(KESTREL_GUID_BATT))
 		return -ENODEV;
-	if (!force && !dmi_check_system(kestrel_dmi_table))
+	if (!dmi_check_system(kestrel_dmi_table))
 		return -ENODEV;
 
 	kestrel_pdev = platform_create_bundle(&kestrel_driver, kestrel_probe,
