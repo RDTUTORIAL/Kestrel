@@ -9,3 +9,8 @@
 .tmp_versions/
 tests/test_encode
 /target/
+
+# Local planning notes and design drafts
+/docs/superpowers/
+/docs/design/
+/.remember/
