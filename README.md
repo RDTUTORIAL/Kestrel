@@ -8,7 +8,7 @@ Kestrel has three parts:
 - `kestrel_wmi`, a kernel driver for the lighting and battery features. Fans
   and performance modes stay with the kernel's own `acer_wmi` driver.
 - `kestreld` and `kestrelctl`, a settings daemon and its command-line client.
-  The daemon keeps profiles and rules, and replaces power-profiles-daemon.
+  The daemon keeps profiles and replaces power-profiles-daemon only on full installations.
 - `kestrel`, a Slint desktop app for the same daemon. It shows live temperatures
   and fan speeds and supports English and Indonesian.
 
@@ -17,13 +17,14 @@ Not affiliated with Acer. "Predator" is a trademark of Acer Inc.
 ## Check compatibility and install
 
 The Acer Predator Helios Neo 16 **PHN16-72** is the only model verified on
-hardware. The [compatibility guide](docs/compatibility.md) separates Kestrel
-results from older Turbo and RGB reports, with Linux setup and recovery steps.
+hardware. Kestrel recognizes 29 older Acer models. Of these, 21 can qualify
+for an experimental installation and eight receive diagnostics only.
+See the [model list and Linux setup guide](docs/compatibility.md).
 
 From a trusted checkout, use a regular user account on the laptop.
 
 ```sh
-./install.sh --list    # show the tested models
+./install.sh --list    # show each model and its maximum scope
 ./install.sh --check   # read-only diagnosis, no sudo
 ./install.sh           # check again, confirm, build and install
 ```
@@ -32,10 +33,15 @@ Unknown models receive a report and cannot install. Save a report with
 `./install.sh --check > kestrel-check.txt`. Review it before sharing.
 No information is uploaded. The report excludes serial numbers and UUIDs.
 
-The source build needs Rust and Cargo 1.95+, C/C++ tools, DKMS and matching
-kernel headers. Deployment requires sudo, systemd, system D-Bus and polkit.
-The installer replaces power-profiles-daemon with Kestrel, enables kestreld,
-and installs the CLI, driver and desktop launcher. It keeps existing profiles.
+The source build needs Rust and Cargo 1.95+ and C/C++ tools. Full and RGB
+installations also need DKMS and matching headers. Deployment requires
+sudo, systemd, system D-Bus and polkit. It keeps existing profiles.
+
+For a limited install, check the feature list and type the exact model code
+when prompted. Keyboard RGB and kernel modes are evaluated independently.
+The desktop power service stays active. Fan, logo, keyboard timeout and
+battery controls are unavailable. Mode changes require a deliberate action.
+The full-feature instructions below apply to the PHN16-72.
 Close Kestrel before upgrading and wait for battery calibration to finish.
 
 ## Desktop app

@@ -4,7 +4,7 @@ Run `./install.sh --check` from a trusted checkout on the laptop as a regular
 user. The check reads hardware and software information without loading a
 module, writing firmware settings, contacting sudo or uploading a report.
 It exits with 0 for a preflight pass, 1 for blockers, and 2 for invalid options.
-Use `./install.sh --list` for the current hardware allowlist.
+Use `./install.sh --list` for the model list and maximum supported feature sets.
 
 ## Tested hardware
 
@@ -12,8 +12,8 @@ Use `./install.sh --list` for the current hardware allowlist.
 |---|---|---|
 | Acer Predator Helios Neo 16 PHN16-72 | V1.10, Arch Linux, kernel 7.2.4 | Physical laptop. Performance profiles, fan control, keyboard, lid logo and battery interfaces. See [hardware measurements](hardware/acer-gaming-wmi.md). |
 
-The installer and driver share exact DMI vendor and product names in
-[models.h](../driver/models.h). Only tested pairs qualify. Both require the
+The installer, driver and daemon share the exact DMI registry in
+[models.h](../driver/models.h). Full PHN16-72 installations require the
 Gaming, APGe and Battery WMI interfaces. The installer also requires platform
 profiles and dual fan RPM and PWM controls supplied by the stock kernel.
 A positive check cannot guarantee every firmware function, successful module
@@ -38,7 +38,7 @@ Matching GUIDs alone cannot establish the format of a firmware command.
 Container checks exercise the shell scripts, refusal paths and simulated
 hardware. They share the host kernel. Compiling against distribution headers
 does not load the module, start system services or test the desktop on that OS.
-The running kernel must expose both Acer fan controls and platform profiles
+For full support the running kernel must expose Acer fans and platform profiles
 even when the custom driver compiles. A newer distribution kernel may be
 necessary. Systems without systemd or with an immutable /usr need other
 packaging.
@@ -70,18 +70,59 @@ distribution procedure to enroll a trusted DKMS signing key first. The check
 can flag kernel enforcement but cannot establish key trust. The installer
 does not change firmware security settings.
 
-Remove a conflicting legacy facer installation using its own uninstall
-instructions, restore the stock acer_wmi configuration and reboot. Resolve
-active TuneD, tuned-ppd or TLP power management conflicts before installing.
-The installer does not disable those services. It takes over the power
-profiles interface and masks power-profiles-daemon when present.
+If the legacy facer module is loaded, the installer stops. Follow the
+original project's removal instructions, restore stock acer_wmi and reboot
+if you decide to switch. Before a full install, resolve active TuneD,
+tuned-ppd or TLP conflicts. Only a full install replaces and masks
+power-profiles-daemon when present.
+
+## Limited installation
+
+The [model table](#legacy-acer-models) describes evidence from the earlier
+project. All 29 remain unverified on physical hardware with Kestrel.
+The maximum eligible features are both RGB and mode for eight models, RGB
+alone for ten, and mode alone for three. Eight get diagnostics only.
+The probe can narrow those choices further.
+
+- **rgb** requires Gaming WMI. This result is provisional until the driver
+  successfully reads and parses a four-zone keyboard response. Some ECs
+  accept commands without displaying the requested colour. PT314-51s is
+  a known example in the earlier project. Kestrel makes no direct EC writes.
+- **mode** requires the sole platform profile provider to be acer-wmi and
+  offer both balanced and performance. The current profile must be readable.
+  PH315-55 requires kernel 6.14 or later. The partial PH517-61 Turbo report
+  does not qualify. These are Linux kernel profiles. There is no vendor Turbo
+  button emulation or direct fan control.
+- **rgb+mode** includes both. If the RGB driver cannot bind but modes remain
+  available, installation may continue with modes only. If no feature
+  qualifies, the installer stops before changing services. A failed probe
+  can leave DKMS files behind.
+
+Run the check and verify the exact code shown for your laptop. To opt in,
+type that code at the install prompt. A generic yes cannot grant limited
+access. The privileged step verifies the same code and feature set again.
+The final grant is in `/etc/kestrel/hardware-access`. RGB also uses an exact
+driver option in `/etc/modprobe.d/kestrel-legacy.conf`. Mode-only installation
+skips the DKMS build and needs no kernel headers. Run the installer again
+to approve newly available features.
+
+The limited daemon leaves desktop power services in place. It never
+automatically restores a mode at startup, when changing chargers or on resume.
+Your desktop may still change it. Select Balanced or Kernel performance, or
+apply a profile explicitly. In the existing CLI and saved profiles,
+`mode=balanced` selects kernel balanced and `mode=turbo` selects kernel
+performance. The older `mode=performance` value refers to balanced-performance
+and stays blocked. Unsupported entries are reported and skipped when
+applying profiles. Saving a profile keeps unavailable settings intact.
+Fan, lid logo, keyboard timeout, charge limit, calibration, USB, power rules
+and CPU energy preference writes are disabled.
 
 ## Deployment and recovery
 
 After a passing check, close the GUI, wait for any calibration to finish
 and run `./install.sh`. Confirm only from a checkout you trust. The trial
 kernel build and Cargo run as the desktop user. The privileged step repeats
-hardware checks, installs DKMS sources under /usr/src, loads the module,
+hardware checks, installs and loads the driver when required,
 installs the files under /usr and starts the service. DKMS also compiles the
 module during installation. Profiles under /etc/kestrel are preserved.
 
@@ -91,14 +132,15 @@ reported problem and rerun the installer. If a previous driver is needed,
 use its exact version from `dkms status` and your original sources. The
 installer refuses to overwrite differing sources with the same version.
 
-To remove the daemon, CLI and restore power-profiles-daemon when available,
-use `tools/uninstall-daemon.sh`. Without `--purge` it keeps profiles. The
+To remove the daemon and CLI and revoke limited access,
+use `tools/uninstall-daemon.sh`. Full installs also restore the desktop power service when available. Without `--purge` it keeps profiles. The
 launcher and driver are separate. After closing the GUI, stopping the daemon
 and finishing calibration, remove this version with the following commands.
+Skip the first two lines if you only installed kernel modes.
 
 ```sh
 sudo modprobe -r kestrel_wmi
-sudo dkms remove kestrel-wmi/0.1.1 --all
+sudo dkms remove kestrel-wmi/0.2.0 --all
 sudo rm -f /usr/bin/kestrel /usr/share/applications/org.kestrel.Kestrel.desktop \
     /usr/share/icons/hicolor/scalable/apps/org.kestrel.Kestrel.svg
 ```
@@ -107,7 +149,7 @@ sudo rm -f /usr/bin/kestrel /usr/share/applications/org.kestrel.Kestrel.desktop 
 
 These 29 machines appear in the [older project's compatibility table](https://github.com/JafarAkhondali/acer-predator-turbo-and-rgb-keyboard-linux-module/blob/e97bb6354e4366c0d97121bedec19d536323108d/README.md).
 The groups describe test reports for that project's Turbo and keyboard RGB
-features only. **All 29 are unverified for Kestrel and blocked by this installer.**
+features only. See [limited installation](#limited-installation) for the corresponding Kestrel controls.
 
 | Legacy test evidence | Models |
 |---|---|
