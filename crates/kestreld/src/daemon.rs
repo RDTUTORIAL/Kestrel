@@ -441,8 +441,16 @@ impl Daemon {
     fn capture_profile(&self, g: &mut Inner, name: &str) -> Result<()> {
         let mut snapshot = hwmap::capture(&self.hw);
         for (k, v) in &g.live {
-            if k.starts_with("kbd.zone") {
+            if k.starts_with("kbd.zone") && hwmap::supported(&self.hw, k) {
                 snapshot.insert(k.clone(), v.clone());
+            }
+        }
+        // Saving on a limited laptop must not erase fields it cannot capture.
+        if !self.hw.full_access() {
+            if let Some(stored) = g.config.profiles.get(name) {
+                for (key, value) in stored {
+                    snapshot.entry(key.clone()).or_insert_with(|| value.clone());
+                }
             }
         }
         self.store_profile(g, name, &snapshot)?;

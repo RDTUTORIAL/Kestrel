@@ -241,6 +241,9 @@ pub fn capture(hw: &Hw) -> Settings {
     KEYS.iter()
         .filter(|k| k.scope == Scope::Profile && !k.name.starts_with("kbd.zone"))
         .filter_map(|k| read(hw, k.name).map(|v| (k.name.to_string(), v)))
+        .filter(|(key, value)| {
+            hw.full_access() || key != "mode" || matches!(value.as_str(), Some("balanced" | "turbo"))
+        })
         .collect()
 }
 

@@ -392,6 +392,15 @@ async fn limited_model_enforces_scope_and_leaves_desktop_power_alone() {
     assert_eq!(h.sys.get(profile), "performance");
     assert_eq!(h.sys.get("sys/class/hwmon/hwmon4/pwm1_enable"), "2");
     assert_eq!(h.sys.get("sys/class/leds/kestrel::logo/brightness"), "100");
+    h.ok(&["profile", "save", "old"]).await;
+    let stored = h.ok(&["profile", "show", "old"]).await;
+    assert!(
+        stored.contains(r#""logo.brightness" = 25"#) && stored.contains(r#""fan.cpu" = "max""#),
+        "{stored}"
+    );
+    h.sys.set(profile, "balanced-performance");
+    h.ok(&["profile", "save", "limited"]).await;
+    assert!(!h.ok(&["profile", "show", "limited"]).await.contains("mode ="));
     h.sys.set("sys/class/platform-profile/platform-profile-0/name", "other");
     assert_ne!(h.ctl(&["set", "mode=balanced"]).await.0, 0);
     h.sys.set("etc/kestrel/hardware-access", "PH315-52 mode");
