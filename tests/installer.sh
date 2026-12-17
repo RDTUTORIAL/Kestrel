@@ -127,7 +127,7 @@ echo 'All 29 legacy model gates and reduced feature sets passed'
     systemctl() { echo "$*" >> "$tmp/limited-services"; }
     activate_services
     if grep -q 'power-profiles-daemon' "$tmp/limited-services"; then exit 1; fi
-    install_files "$tmp/limited"
+    (cd "$tmp/pkg" && install_files "$tmp/limited")
     if grep -q 'Conflicts=power-profiles-daemon' "$tmp/limited/lib/systemd/system/kestreld.service"; then exit 1; fi
     confirm_scope <<<"PH315-55"
     if confirm_scope <<<"yes"; then exit 1; fi
