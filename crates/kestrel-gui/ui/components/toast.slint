@@ -1,0 +1,39 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import { Theme } from "../theme.slint";
+import { ToastView } from "../state.slint";
+
+// Error messages, newest at the bottom; Rust removes each after a few seconds.
+export component Toasts {
+    in property <[ToastView]> items;
+    VerticalLayout {
+        alignment: end;
+        spacing: 8px;
+        for t in root.items: Rectangle {
+            min-height: 44px;
+            border-radius: 10px;
+            background: #1a0d12f2;
+            border-width: 1px;
+            border-color: Theme.error;
+            drop-shadow-color: Theme.error.with-alpha(0.35);
+            drop-shadow-blur: 16px;
+            accessible-role: text;
+            accessible-label: msg.text;
+            HorizontalLayout {
+                padding: 12px;
+                spacing: 10px;
+                Rectangle {
+                    width: 4px;
+                    border-radius: 2px;
+                    background: Theme.error;
+                }
+                msg := Text {
+                    horizontal-stretch: 1;
+                    wrap: word-wrap;
+                    color: Theme.text;
+                    font-size: 14px;
+                    text: t.kind == 0 ? @tr("Could not set {}: {}", t.key, t.message) : t.kind == 1 ? @tr("Not allowed: this session cannot change settings") : t.message;
+                }
+            }
+        }
+    }
+}

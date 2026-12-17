@@ -1,0 +1,29 @@
+[package]
+name = "kestrel-gui"
+description = "Kestrel control center"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version = "1.95"
+
+[[bin]]
+name = "kestrel"
+path = "src/main.rs"
+
+[dependencies]
+kestrel-client.workspace = true
+kestrel-core.workspace = true
+kestrel-hw.workspace = true
+clap.workspace = true
+futures-util.workspace = true
+slint.workspace = true
+tokio.workspace = true
+zbus.workspace = true
+
+[build-dependencies]
+slint-build.workspace = true
+
+[dev-dependencies]
+png = "0.18"
+kestrel-hw = { workspace = true, features = ["fake"] }
+i-slint-backend-testing = { workspace = true, features = ["renderer-software"] }

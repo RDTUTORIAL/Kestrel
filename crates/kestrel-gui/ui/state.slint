@@ -1,0 +1,146 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Everything the pages show, and the callbacks that change it. Rust fills
+// the properties from the daemon (src/ui.rs); pages also write the in-out
+// ones at once so a change shows before the daemon confirms it.
+
+export struct ZoneView {
+    color: color,
+    // False while the firmware's colour for this zone is unknown.
+    known: bool,
+}
+
+export struct ProfileView {
+    name: string,
+    summary: string,
+    zones: [ZoneView],
+    active: bool,
+    // Used by `active` or a rule, so it cannot be deleted.
+    in-use: bool,
+}
+
+export struct ToastView {
+    // 0: a setting was not applied (key, message); 1: not allowed; 2: other error (message).
+    kind: int,
+    key: string,
+    message: string,
+}
+
+export global Kestrel {
+    in property <bool> connected: false;
+    in property <string> offline-reason;
+
+    // Supported keys (from Capabilities).
+    in property <bool> has-mode;
+    in property <bool> has-fan-cpu;
+    in property <bool> has-fan-gpu;
+    in property <bool> has-kbd-brightness;
+    in property <bool> has-kbd-effect;
+    in property <bool> has-kbd-speed;
+    in property <bool> has-kbd-direction;
+    in property <bool> has-kbd-color;
+    in property <bool> has-kbd-zones;
+    in property <bool> has-kbd-timeout;
+    in property <bool> has-logo-color;
+    in property <bool> has-logo-brightness;
+    in property <bool> has-logo-effect;
+    in property <bool> has-logo-speed;
+    in property <bool> has-charge-limit;
+    in property <bool> has-usb-floor;
+
+    in property <string> active-profile;
+    in property <bool> modified;
+    in property <bool> on-ac;
+
+    // Performance
+    in-out property <string> mode;
+    // Fan switch: 0 auto, 1 manual, 2 max.
+    in-out property <int> fan-cpu-mode;
+    in-out property <int> fan-cpu-percent: 50;
+    in property <int> fan-cpu-rpm;
+    in-out property <int> fan-gpu-mode;
+    in-out property <int> fan-gpu-percent: 50;
+    in property <int> fan-gpu-rpm;
+    // Formatted readings, "—" when missing, and sparkline path commands.
+    in property <string> cpu-temp: "—";
+    in property <string> gpu-temp: "—";
+    in property <string> cpu-load: "—";
+    in property <string> cpu-temp-path;
+    in property <string> gpu-temp-path;
+    in property <string> cpu-load-path;
+    in-out property <bool> skip-eco;
+
+    // Keyboard
+    in-out property <int> kbd-brightness;
+    // Indexes into the effect and direction names (keys.rs order).
+    in-out property <int> kbd-effect;
+    in-out property <int> kbd-speed: 5;
+    in-out property <int> kbd-direction;
+    // Which controls the current effect uses (src/snapshot.rs).
+    in property <bool> kbd-uses-speed;
+    in property <bool> kbd-uses-direction;
+    in property <bool> kbd-uses-color;
+    in-out property <color> kbd-color;
+    in-out property <bool> kbd-timeout;
+    in property <[ZoneView]> zones: [{}, {}, {}, {}];
+
+    // Logo
+    in-out property <color> logo-color;
+    in-out property <int> logo-brightness;
+    // Index into static, breathing, neon.
+    in-out property <int> logo-effect;
+    in-out property <int> logo-speed: 3;
+
+    // Battery; percent is -1 when there is no battery.
+    in property <int> battery-percent: -1;
+    in property <string> battery-status;
+    in-out property <int> charge-limit: 100;
+    in-out property <int> usb-floor: 10;
+
+    // Profiles
+    in property <[ProfileView]> profiles;
+    in property <[string]> profile-names;
+    // "" (for none) followed by the profile names.
+    in property <[string]> rule-choices;
+    // Rules as indexes: on-ac and on-battery into rule-choices, active into profile-names.
+    in-out property <int> rule-on-ac;
+    in-out property <int> rule-on-battery;
+    in-out property <int> rule-active;
+    in property <string> config-error;
+
+    in property <[ToastView]> toasts;
+
+    callback set-mode(string);
+    // Fan "cpu" or "gpu", switch position, percentage, and whether the edit is finished.
+    callback set-fan(string, int, int, bool);
+    // Key, value, and whether the edit is finished (false while a slider moves).
+    callback set-int(string, int, bool);
+    callback set-text(string, string);
+    callback set-color(string, color, bool);
+    // A typed colour; ignored unless it is #rrggbb.
+    callback set-color-hex(string, string);
+    // The same colour for all four zones.
+    callback set-all-zones(color);
+    callback set-skip-eco(bool);
+    // Rule name ("on_ac", "on_battery", "active") and profile name ("" for none).
+    callback set-rule(string, string);
+    callback apply-profile(string);
+    callback save-profile(string);
+    callback delete-profile(string);
+    callback calibrate(bool);
+    callback retry();
+}
+
+// State that belongs to the window only.
+export global Ui {
+    in-out property <int> page;
+    // 0 none, 1 calibration, 2 save profile as.
+    in-out property <int> dialog;
+}
+
+// Names the daemon uses, in the order the pages list them.
+export global Names {
+    out property <[string]> modes: ["eco", "quiet", "balanced", "performance", "turbo"];
+    out property <[string]> kbd-effects: ["static", "breathing", "neon", "wave", "shifting", "zoom", "meteor", "twinkling"];
+    out property <[string]> directions: ["right", "left", "up", "down"];
+    out property <[string]> logo-effects: ["static", "breathing", "neon"];
+}

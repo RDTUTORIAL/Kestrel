@@ -1,0 +1,171 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import { ActionArea } from "action-area.slint";
+import { Theme } from "../theme.slint";
+import { NeonButton } from "neon-button.slint";
+
+// Page title with its slanted underline, the profile menu, "modified" and SAVE.
+export component TopBar {
+    in property <string> title;
+    in property <string> profile;
+    in property <[string]> profiles;
+    in property <bool> modified;
+    callback choose-profile(string);
+    callback save;
+
+    height: 92px;
+    HorizontalLayout {
+        padding-top: 18px;
+        spacing: 14px;
+        Rectangle {
+            horizontal-stretch: 1;
+            Text {
+                x: 22px;
+                y: 4px;
+                text: root.title.to-uppercase();
+                font-family: Theme.heading;
+                font-weight: 700;
+                font-size: root.width < 920px ? 36px : 46px;
+                letter-spacing: 3px;
+                color: Theme.text;
+            }
+            // Underline: a line that steps up and ends in slanted ticks.
+            Path {
+                x: 0;
+                y: 60px;
+                width: 520px;
+                height: 14px;
+                viewbox-width: 520;
+                viewbox-height: 14;
+                stroke: Theme.accent;
+                stroke-width: 2px;
+                commands: "M 0 13 L 380 13 L 392 3 L 430 3";
+            }
+            for i in 6: Path {
+                x: 396px + i * 14px;
+                y: 64px;
+                width: 12px;
+                height: 10px;
+                viewbox-width: 12;
+                viewbox-height: 10;
+                fill: Theme.accent.with-alpha(0.7 - i * 0.1);
+                commands: "M 4 0 L 12 0 L 8 10 L 0 10 Z";
+            }
+        }
+        chip := Rectangle {
+            width: min(250px, max(190px, chip-text.preferred-width + 36px));
+            height: 48px;
+            border-radius: 8px;
+            border-width: 1px;
+            border-color: cta.has-hover ? Theme.accent : Theme.text-2.with-alpha(0.6);
+            background: Theme.well;
+            accessible-role: combobox;
+            accessible-label: @tr("Profile");
+            accessible-value: root.profile;
+            accessible-action-expand => {
+                menu.show();
+            }
+            chip-text := HorizontalLayout {
+                alignment: center;
+                spacing: 8px;
+                Text {
+                    text: @tr("Profile:");
+                    vertical-alignment: center;
+                    font-size: 17px;
+                    color: Theme.text-2;
+                }
+                Text {
+                    text: root.profile.to-uppercase();
+                    overflow: elide;
+                    max-width: 150px;
+                    vertical-alignment: center;
+                    font-family: Theme.heading;
+                    font-weight: 700;
+                    font-size: 20px;
+                    letter-spacing: 1.5px;
+                    color: Theme.text;
+                }
+            }
+            cta := ActionArea {
+                mouse-cursor: pointer;
+                clicked => {
+                    menu.show();
+                }
+            }
+            menu := PopupWindow {
+                x: 0;
+                y: parent.height + 4px;
+                width: parent.width;
+                height: root.profiles.length * 36px + 10px;
+                Rectangle {
+                    border-radius: 8px;
+                    border-width: 1px;
+                    border-color: Theme.accent.with-alpha(0.5);
+                    background: Theme.panel-solid;
+                    VerticalLayout {
+                        padding: 5px;
+                        for p in root.profiles: Rectangle {
+                            height: 36px;
+                            border-radius: 6px;
+                            background: mta.has-hover ? Theme.accent.with-alpha(0.14) : transparent;
+                            accessible-role: list-item;
+                            accessible-label: p;
+                            accessible-action-default => {
+                                root.choose-profile(p);
+                            }
+                            Text {
+                                x: 12px;
+                                text: p;
+                                font-size: 15px;
+                                color: p == root.profile ? Theme.accent : Theme.text;
+                            }
+                            mta := ActionArea {
+                                clicked => {
+                                    root.choose-profile(p);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        HorizontalLayout {
+            height: 48px;
+            spacing: 10px;
+            horizontal-stretch: 0;
+            opacity: root.modified ? 1 : 0;
+            accessible-role: text;
+            accessible-label: root.modified ? @tr("modified") : "";
+            Rectangle {
+                y: (parent.height - self.height) / 2;
+                width: 12px;
+                height: 12px;
+                border-radius: 6px;
+                background: Theme.accent;
+                drop-shadow-color: Theme.glow;
+                drop-shadow-blur: 8px;
+            }
+            Text {
+                text: @tr("modified");
+                vertical-alignment: center;
+                font-size: 17px;
+                color: Theme.text-2;
+            }
+        }
+        Rectangle {
+            width: save-button.min-width + 22px;
+            save-button := NeonButton {
+                y: 4px;
+                height: 48px;
+                width: parent.width;
+                text: @tr("Save");
+                primary: true;
+                clicked => {
+                    root.save();
+                }
+            }
+        }
+        Rectangle {
+            width: 4px;
+        }
+    }
+}

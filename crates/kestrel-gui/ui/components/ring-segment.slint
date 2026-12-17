@@ -1,0 +1,14 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Keep coordinates numeric. Localized decimal commas break SVG path strings.
+export component RingSegment inherits Path {
+    in property <angle> start;
+    in property <angle> end;
+    in property <float> inner;
+    viewbox-width: 100;
+    viewbox-height: 100;
+    MoveTo { x: 50 + 48 * cos(root.start); y: 50 + 48 * sin(root.start); }
+    LineTo { x: 50 + 48 * cos(root.end); y: 50 + 48 * sin(root.end); }
+    LineTo { x: 50 + root.inner * cos(root.end); y: 50 + root.inner * sin(root.end); }
+    LineTo { x: 50 + root.inner * cos(root.start); y: 50 + root.inner * sin(root.start); }
+    LineTo { x: 50 + 48 * cos(root.start); y: 50 + 48 * sin(root.start); }
+}

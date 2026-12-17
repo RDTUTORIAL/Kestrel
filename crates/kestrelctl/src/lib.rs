@@ -9,49 +9,14 @@ use std::io::Write;
 
 use clap::{Parser, Subcommand};
 use futures_util::StreamExt;
+use kestrel_client::{DaemonProxy, from_dbus, to_dbus};
 use kestrel_core::{Settings, Value};
 use zbus::Connection;
-use zbus::zvariant::{OwnedValue, Value as ZValue};
+use zbus::zvariant::Value as ZValue;
 
 pub const EXIT_OK: i32 = 0;
 pub const EXIT_FAILED: i32 = 1;
 pub const EXIT_USAGE: i32 = 2;
-
-#[zbus::proxy(
-    interface = "org.kestrel.Daemon1",
-    default_service = "org.kestrel.Daemon1",
-    default_path = "/org/kestrel/Daemon1"
-)]
-pub trait Daemon {
-    fn get_state(&self) -> zbus::Result<HashMap<String, OwnedValue>>;
-    fn set(&self, settings: HashMap<&str, ZValue<'_>>) -> zbus::Result<HashMap<String, String>>;
-    fn apply_profile(&self, name: &str) -> zbus::Result<HashMap<String, String>>;
-    fn get_profile(&self, name: &str) -> zbus::Result<HashMap<String, OwnedValue>>;
-    fn put_profile(&self, name: &str, settings: HashMap<&str, ZValue<'_>>) -> zbus::Result<()>;
-    fn save_profile(&self, name: &str) -> zbus::Result<()>;
-    fn delete_profile(&self, name: &str) -> zbus::Result<()>;
-    fn get_rules(&self) -> zbus::Result<HashMap<String, OwnedValue>>;
-    fn set_rules(&self, rules: HashMap<&str, ZValue<'_>>) -> zbus::Result<()>;
-    fn calibrate(&self, start: bool) -> zbus::Result<()>;
-    fn reload(&self) -> zbus::Result<()>;
-
-    #[zbus(property)]
-    fn version(&self) -> zbus::Result<String>;
-    #[zbus(property)]
-    fn capabilities(&self) -> zbus::Result<Vec<String>>;
-    #[zbus(property)]
-    fn active_profile(&self) -> zbus::Result<String>;
-    #[zbus(property)]
-    fn modified(&self) -> zbus::Result<bool>;
-    #[zbus(property)]
-    fn on_ac(&self) -> zbus::Result<bool>;
-    #[zbus(property)]
-    fn mode(&self) -> zbus::Result<String>;
-    #[zbus(property)]
-    fn profiles(&self) -> zbus::Result<Vec<String>>;
-    #[zbus(property)]
-    fn config_error(&self) -> zbus::Result<String>;
-}
 
 #[derive(Parser)]
 #[command(name = "kestrelctl", version, about = "Control Kestrel laptop settings")]
@@ -136,32 +101,6 @@ fn parse_pairs(pairs: &[String]) -> Result<Vec<(String, String)>, String> {
                 .ok_or_else(|| format!("`{p}` is not KEY=VALUE"))
         })
         .collect()
-}
-
-fn to_z(v: &Value) -> ZValue<'_> {
-    match v {
-        Value::Int(i) => ZValue::from(*i),
-        Value::Str(s) => ZValue::from(s.as_str()),
-    }
-}
-
-fn to_dbus(s: &Settings) -> HashMap<&str, ZValue<'_>> {
-    s.iter().map(|(k, v)| (k.as_str(), to_z(v))).collect()
-}
-
-fn from_owned(v: &OwnedValue) -> Value {
-    match &**v {
-        ZValue::Str(s) => Value::str(s.as_str()),
-        ZValue::I64(i) => Value::Int(*i),
-        ZValue::I32(i) => Value::Int((*i).into()),
-        ZValue::U32(i) => Value::Int((*i).into()),
-        ZValue::Bool(b) => Value::str(b.to_string()),
-        other => Value::str(other.to_string()),
-    }
-}
-
-fn from_dbus(m: HashMap<String, OwnedValue>) -> Settings {
-    m.iter().map(|(k, v)| (k.clone(), from_owned(v))).collect()
 }
 
 /// What went wrong, and the exit status it maps to.

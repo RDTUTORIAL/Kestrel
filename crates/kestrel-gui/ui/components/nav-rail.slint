@@ -1,0 +1,119 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import { ActionArea } from "action-area.slint";
+import { Theme } from "../theme.slint";
+
+export struct NavEntry {
+    text: string,
+    icon: image,
+    visible: bool,
+}
+
+// Emblem, page entries and the power status line.
+export component NavRail inherits Rectangle {
+    in property <[NavEntry]> entries;
+    in property <int> current;
+    in property <string> status;
+    callback selected(int);
+
+    in property <bool> compact;
+    width: root.compact ? 68px : 220px;
+    background: #0a0e13e6;
+    Rectangle {
+        x: parent.width - 1px;
+        width: 1px;
+        background: Theme.panel-border;
+    }
+
+    VerticalLayout {
+        padding-top: 28px;
+        padding-bottom: 0px;
+        spacing: 0px;
+        HorizontalLayout {
+            padding-left: root.compact ? 11px : 22px;
+            padding-bottom: 34px;
+            spacing: 10px;
+            Image {
+                width: 46px;
+                height: 46px;
+                source: @image-url("../assets/emblem.svg");
+                colorize: Theme.accent;
+            }
+            if !root.compact: Text {
+                text: "KESTREL";
+                vertical-alignment: center;
+                font-family: Theme.heading;
+                font-weight: 700;
+                font-size: 28px;
+                letter-spacing: 2px;
+                color: Theme.text;
+            }
+        }
+        for e[i] in root.entries: entry := Rectangle {
+            property <bool> on: i == root.current;
+            height: e.visible ? 62px : 0px;
+            visible: e.visible;
+            background: self.on ? @linear-gradient(90deg, #00e5ff29 0%, transparent 100%) : ta.has-hover ? #00e5ff0d : transparent;
+            accessible-role: tab;
+            accessible-label: e.text;
+            accessible-item-selected: self.on;
+            accessible-action-default => {
+                root.selected(i);
+            }
+            Rectangle {
+                x: 0;
+                width: 4px;
+                background: parent.on ? Theme.accent : transparent;
+                drop-shadow-color: parent.on ? Theme.glow : transparent;
+                drop-shadow-blur: 12px;
+            }
+            HorizontalLayout {
+                padding-left: root.compact ? 20px : 26px;
+                spacing: 18px;
+                Image {
+                    width: 28px;
+                    source: e.icon;
+                    colorize: entry.on ? Theme.accent : Theme.text-2;
+                }
+                if !root.compact: Text {
+                    text: e.text;
+                    vertical-alignment: center;
+                    font-size: 18px;
+                    font-weight: entry.on ? 600 : 400;
+                    color: entry.on ? Theme.text : Theme.text-2;
+                }
+            }
+            ta := ActionArea {
+                enabled: e.visible;
+                mouse-cursor: pointer;
+                clicked => {
+                    root.selected(i);
+                }
+            }
+        }
+        Rectangle {
+            vertical-stretch: 1;
+        }
+        Rectangle {
+            height: 1px;
+            background: Theme.panel-border;
+        }
+        HorizontalLayout {
+            padding: root.compact ? 10px : 18px;
+            spacing: 10px;
+            if !root.compact: Image {
+                width: 22px;
+                source: @image-url("../assets/icons/plug.svg");
+                colorize: Theme.accent;
+            }
+            Text {
+                text: root.status;
+                wrap: word-wrap;
+                vertical-alignment: center;
+                font-size: 14px;
+                color: Theme.text-2;
+                accessible-role: text;
+                accessible-label: root.status;
+            }
+        }
+    }
+}

@@ -1,0 +1,57 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import { Theme } from "../theme.slint";
+
+// A single-line text box in the panel style.
+export component TextField inherits Rectangle {
+    in-out property <string> text <=> input.text;
+    in property <string> placeholder;
+    in property <bool> mono: false;
+    in property <string> label;
+    out property <bool> has-focus: input.has-focus;
+    callback accepted(string);
+    callback edited(string);
+    forward-focus: input;
+
+    min-width: 120px;
+    height: 38px;
+    border-radius: 8px;
+    border-width: 1px;
+    border-color: input.has-focus ? Theme.accent : Theme.panel-border;
+    background: Theme.well;
+    accessible-role: text-input;
+    accessible-label: root.label;
+    accessible-value: input.text;
+    accessible-placeholder-text: root.placeholder;
+    accessible-action-set-value(v) => {
+        input.text = v;
+        root.edited(v);
+    }
+    accessible-action-default => {
+        root.accepted(input.text);
+    }
+
+    if input.text == "": Text {
+        x: 12px;
+        text: root.placeholder;
+        color: Theme.text-3;
+        font-size: 14px;
+    }
+    input := TextInput {
+        accessible-role: none;
+        x: 12px;
+        width: parent.width - 24px;
+        vertical-alignment: center;
+        color: Theme.text;
+        font-family: root.mono ? Theme.mono : Theme.body;
+        font-size: 14px;
+        selection-background-color: Theme.accent.with-alpha(0.35);
+        selection-foreground-color: Theme.text;
+        single-line: true;
+        accepted => {
+            root.accepted(self.text);
+        }
+        edited => {
+            root.edited(self.text);
+        }
+    }
+}

@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Kestrel
+GenericName=Laptop Control Center
+GenericName[id]=Pusat Kontrol Laptop
+Comment=Adjust performance, fans, lighting and battery settings
+Comment[id]=Atur kinerja, kipas, pencahayaan, dan baterai
+Exec=kestrel
+Icon=org.kestrel.Kestrel
+Terminal=false
+Categories=Settings;HardwareSettings;
+StartupWMClass=org.kestrel.Kestrel

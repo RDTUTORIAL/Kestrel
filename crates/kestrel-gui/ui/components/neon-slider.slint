@@ -1,0 +1,139 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import { Ui } from "../state.slint";
+import { Theme } from "../theme.slint";
+
+// A horizontal slider. The owner keeps `value`: `changed` fires while it
+// moves and `released` once when the pointer lets go.
+export component NeonSlider {
+    in property <float> minimum: 0;
+    in property <float> maximum: 100;
+    in property <float> value;
+    in property <bool> enabled: true;
+    in property <string> label;
+    in property <string> unit: "%";
+    in property <bool> show-value: true;
+    in property <color> tint: Theme.accent;
+    callback changed(float);
+    callback released(float);
+
+    property <length> knob: 18px;
+    property <float> span: max(1, root.maximum - root.minimum);
+    property <float> fraction: (clamp(root.value, root.minimum, root.maximum) - root.minimum) / root.span;
+
+    function value-at(x: length) -> float {
+        return clamp(round(root.minimum + (x - root.knob / 2) / max(1px, track.width - root.knob) * root.span), root.minimum, root.maximum);
+    }
+    function move-to(v: float) {
+        if v != root.value {
+            root.changed(v);
+        }
+    }
+
+    min-height: 28px;
+    horizontal-stretch: 1;
+    opacity: root.enabled ? 1 : 0.4;
+    accessible-role: slider;
+    accessible-label: root.label;
+    accessible-enabled: root.enabled;
+    accessible-value: round(root.value);
+    accessible-value-minimum: root.minimum;
+    accessible-value-maximum: root.maximum;
+    accessible-value-step: 1;
+    function adjust(v: float) {
+        if root.enabled {
+            let next = clamp(round(v), root.minimum, root.maximum);
+            root.changed(next);
+            root.released(next);
+        }
+    }
+    accessible-action-set-value(v) => {
+        if v.is-float() { root.adjust(v.to-float()); }
+    }
+    accessible-action-increment => { root.adjust(root.value + 1); }
+    accessible-action-decrement => { root.adjust(root.value - 1); }
+
+    focus := FocusScope {
+        x: 0px;
+        width: 0px;
+        enabled: root.enabled && Ui.dialog == 0;
+        key-pressed(e) => {
+            if e.text == Key.LeftArrow || e.text == Key.DownArrow {
+                root.adjust(root.value - 1);
+            } else if e.text == Key.RightArrow || e.text == Key.UpArrow {
+                root.adjust(root.value + 1);
+            } else if e.text == Key.Home {
+                root.adjust(root.minimum);
+            } else if e.text == Key.End {
+                root.adjust(root.maximum);
+            } else {
+                return reject;
+            }
+            return accept;
+        }
+    }
+    if focus.has-focus: Rectangle {
+        border-radius: 6px;
+        border-width: 2px;
+        border-color: Theme.text;
+    }
+    HorizontalLayout {
+        spacing: 12px;
+        track := Rectangle {
+            horizontal-stretch: 1;
+            Rectangle {
+                y: (parent.height - self.height) / 2;
+                height: 6px;
+                border-radius: 3px;
+                background: Theme.track;
+            }
+            Rectangle {
+                x: 0;
+                y: (parent.height - self.height) / 2;
+                width: root.knob / 2 + root.fraction * (parent.width - root.knob);
+                height: 6px;
+                border-radius: 3px;
+                background: @linear-gradient(90deg, root.tint.with-alpha(0.55) 0%, root.tint 100%);
+                drop-shadow-color: root.tint.with-alpha(0.5);
+                drop-shadow-blur: 8px;
+            }
+            Rectangle {
+                x: root.fraction * (parent.width - root.knob);
+                y: (parent.height - self.height) / 2;
+                width: root.knob;
+                height: root.knob;
+                border-radius: root.knob / 2;
+                background: Theme.text;
+                border-width: 3px;
+                border-color: root.tint;
+                drop-shadow-color: root.tint.with-alpha(0.6);
+                drop-shadow-blur: 10px;
+            }
+            ta := TouchArea {
+                enabled: root.enabled;
+                mouse-cursor: pointer;
+                pointer-event(e) => {
+                    if e.button == PointerEventButton.left && e.kind == PointerEventKind.down {
+                        root.move-to(root.value-at(self.mouse-x));
+                    }
+                    if e.button == PointerEventButton.left && e.kind == PointerEventKind.up {
+                        root.released(root.value-at(self.mouse-x));
+                    }
+                }
+                moved => {
+                    if self.pressed {
+                        root.move-to(root.value-at(self.mouse-x));
+                    }
+                }
+            }
+        }
+        if root.show-value: Text {
+            width: 56px;
+            text: round(root.value) + root.unit;
+            font-family: Theme.mono;
+            font-size: 15px;
+            color: Theme.text;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+        }
+    }
+}

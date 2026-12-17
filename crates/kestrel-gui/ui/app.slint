@@ -1,0 +1,154 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// The Kestrel window: background, navigation rail, top bar, the current
+// page, error toasts and dialogs.
+
+import { Theme } from "theme.slint";
+import { Kestrel, Ui, ZoneView, ProfileView, ToastView } from "state.slint";
+import { NavRail, NavEntry } from "components/nav-rail.slint";
+import { TopBar } from "components/top-bar.slint";
+import { Toasts } from "components/toast.slint";
+import { Dialog } from "components/dialog.slint";
+import { TextField } from "components/text-field.slint";
+import { PerformancePage } from "pages/performance.slint";
+import { KeyboardPage } from "pages/keyboard.slint";
+import { LogoPage } from "pages/logo.slint";
+import { BatteryPage } from "pages/battery.slint";
+import { ProfilesPage } from "pages/profiles.slint";
+import { OfflinePage } from "pages/offline.slint";
+
+export { Kestrel, Ui, ZoneView, ProfileView, ToastView }
+
+export component App inherits Window {
+    title: "Kestrel";
+    icon: @image-url("assets/emblem.svg");
+    preferred-width: 1280px;
+    preferred-height: 800px;
+    min-width: 1100px;
+    min-height: 700px;
+    background: Theme.bg;
+    default-font-family: Theme.body;
+    default-font-size: 14px;
+
+    property <[bool]> shown: [
+        Kestrel.has-mode || Kestrel.has-fan-cpu || Kestrel.has-fan-gpu,
+        Kestrel.has-kbd-brightness || Kestrel.has-kbd-effect || Kestrel.has-kbd-zones || Kestrel.has-kbd-color || Kestrel.has-kbd-speed || Kestrel.has-kbd-direction || Kestrel.has-kbd-timeout,
+        Kestrel.has-logo-color || Kestrel.has-logo-brightness || Kestrel.has-logo-effect || Kestrel.has-logo-speed,
+        Kestrel.has-charge-limit || Kestrel.has-usb-floor,
+        true,
+    ];
+    // The page on screen: the chosen one, or Profiles if that one is hidden.
+    property <int> page: root.shown[Ui.page] ? Ui.page : 4;
+    property <[string]> titles: [@tr("Performance"), @tr("Keyboard"), @tr("Logo"), @tr("Battery"), @tr("Profiles")];
+    property <string> status: (Kestrel.on-ac ? @tr("AC") : @tr("Battery")) + (Kestrel.battery-percent >= 0 ? " · " + Kestrel.battery-percent + "%" : "") + (Kestrel.has-charge-limit ? " · " + @tr("limit {}%", Kestrel.charge-limit) : "");
+
+    // Background: hexagon grid and a vignette.
+    Image {
+        width: parent.width;
+        height: parent.height;
+        source: @image-url("assets/hex.svg");
+        horizontal-tiling: repeat;
+        vertical-tiling: repeat;
+        opacity: 0.045;
+    }
+    Rectangle {
+        background: @radial-gradient(circle, transparent 0%, transparent 55%, #000000a0 100%);
+    }
+
+    if !Kestrel.connected: OfflinePage { }
+
+    if Kestrel.connected: HorizontalLayout {
+        NavRail {
+            compact: root.width < 1100px;
+            current: root.page;
+            status: root.status;
+            entries: [
+                { text: root.titles[0], icon: @image-url("assets/icons/performance.svg"), visible: root.shown[0] },
+                { text: root.titles[1], icon: @image-url("assets/icons/keyboard.svg"), visible: root.shown[1] },
+                { text: root.titles[2], icon: @image-url("assets/icons/logo.svg"), visible: root.shown[2] },
+                { text: root.titles[3], icon: @image-url("assets/icons/battery.svg"), visible: root.shown[3] },
+                { text: root.titles[4], icon: @image-url("assets/icons/profiles.svg"), visible: root.shown[4] },
+            ];
+            selected(i) => {
+                Ui.page = i;
+            }
+        }
+        VerticalLayout {
+            padding-left: root.width < 1100px ? 10px : 24px;
+            padding-right: root.width < 1100px ? 10px : 24px;
+            TopBar {
+                title: root.titles[root.page];
+                profile: Kestrel.active-profile;
+                profiles: Kestrel.profile-names;
+                modified: Kestrel.modified;
+                choose-profile(p) => {
+                    Kestrel.apply-profile(p);
+                }
+                save => {
+                    Kestrel.save-profile(Kestrel.active-profile);
+                }
+            }
+            scroll := Flickable {
+                property <int> current-page: root.page;
+                changed current-page => { self.content-y = 0px; }
+                vertical-stretch: 1;
+                content-height: max(self.height, content.preferred-height + 24px);
+                content := VerticalLayout {
+                    width: scroll.width;
+                    padding-top: 12px;
+                    padding-bottom: 24px;
+                    height: max(scroll.height, self.preferred-height);
+                    if root.page == 0: PerformancePage { }
+                    if root.page == 1: KeyboardPage { }
+                    if root.page == 2: LogoPage { }
+                    if root.page == 3: BatteryPage { }
+                    if root.page == 4: ProfilesPage { }
+                }
+            }
+        }
+    }
+
+    Toasts {
+        x: parent.width - self.width - 24px;
+        y: parent.height - self.height - 24px;
+        width: 420px;
+        height: 300px;
+        items: Kestrel.toasts;
+    }
+
+    if Ui.dialog == 1: Dialog {
+        title: @tr("Calibrate battery");
+        text: @tr("Keep the charger connected for the whole cycle. The battery is discharged and then fully charged, which takes several hours. You can stop it at any time.");
+        confirm-text: @tr("Start");
+        confirmed => {
+            Kestrel.calibrate(true);
+            Ui.dialog = 0;
+        }
+        cancelled => {
+            Ui.dialog = 0;
+        }
+    }
+
+    if Ui.dialog == 2: Dialog {
+        title: @tr("Save profile");
+        text: @tr("Saves the current settings as a new profile, or replaces a profile with the same name.");
+        confirm-text: @tr("Save");
+        confirm-enabled: name.text != "";
+        confirmed => {
+            Kestrel.save-profile(name.text);
+            Ui.dialog = 0;
+        }
+        cancelled => {
+            Ui.dialog = 0;
+        }
+        name := TextField {
+            label: @tr("Profile name");
+            placeholder: @tr("Profile name");
+            accepted(t) => {
+                if t != "" {
+                    Kestrel.save-profile(t);
+                    Ui.dialog = 0;
+                }
+            }
+        }
+    }
+}

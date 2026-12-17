@@ -1,0 +1,68 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import { ActionArea } from "action-area.slint";
+import { Theme } from "../theme.slint";
+
+export component NeonButton inherits Rectangle {
+    in property <string> text;
+    in property <bool> enabled: true;
+    // Filled with a cyan tint and glowing, for the main action.
+    in property <bool> in-dialog: false;
+    in property <bool> primary: false;
+    in property <bool> danger: false;
+    // Shown above the button while hovered, e.g. why it is disabled.
+    in property <string> tooltip;
+    callback clicked;
+
+    property <color> tone: !root.enabled ? Theme.text-3 : root.danger ? Theme.error : Theme.accent;
+    min-height: 36px;
+    min-width: max(88px, label.preferred-width + 32px);
+    border-radius: 8px;
+    border-width: 1.5px;
+    border-color: root.tone;
+    background: !root.enabled ? transparent : touch.pressed ? root.tone.with-alpha(0.3) : touch.has-hover || root.primary ? root.tone.with-alpha(0.14) : transparent;
+    drop-shadow-color: root.enabled && (root.primary || touch.has-hover) ? root.tone.with-alpha(0.45) : transparent;
+    drop-shadow-blur: 14px;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-enabled: root.enabled;
+    accessible-description: root.tooltip;
+    accessible-action-default => {
+        if root.enabled {
+            root.clicked();
+        }
+    }
+
+    label := Text {
+        text: root.text.to-uppercase();
+        font-family: Theme.heading;
+        font-weight: 700;
+        font-size: 16px;
+        letter-spacing: 1.5px;
+        color: root.enabled ? (root.danger ? Theme.error : Theme.text) : Theme.text-3;
+    }
+
+    touch := ActionArea {
+        in-dialog: root.in-dialog;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => {
+            if root.enabled {
+                root.clicked();
+            }
+        }
+    }
+
+    if root.tooltip != "" && touch.has-hover: Rectangle {
+        y: -self.height - 8px;
+        width: tip.preferred-width + 20px;
+        height: 30px;
+        border-radius: 6px;
+        background: Theme.panel-solid;
+        border-width: 1px;
+        border-color: Theme.panel-border;
+        tip := Text {
+            text: root.tooltip;
+            color: Theme.text-2;
+            font-size: 12px;
+        }
+    }
+}

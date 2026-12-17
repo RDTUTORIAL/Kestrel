@@ -1,0 +1,74 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import { Theme } from "../theme.slint";
+import { Kestrel } from "../state.slint";
+import { NeonButton } from "../components/neon-button.slint";
+
+// Shown instead of everything else while kestreld cannot be reached.
+export component OfflinePage {
+    accessible-role: groupbox;
+    accessible-label: @tr("kestreld is not running");
+    VerticalLayout {
+        alignment: center;
+        spacing: 18px;
+        Image {
+            height: 120px;
+            source: @image-url("../assets/emblem.svg");
+            colorize: Theme.text-3;
+        }
+        Text {
+            text: @tr("kestreld is not running").to-uppercase();
+            horizontal-alignment: center;
+            font-family: Theme.heading;
+            font-weight: 700;
+            font-size: 32px;
+            letter-spacing: 2px;
+            color: Theme.text;
+        }
+        Text {
+            text: @tr("Kestrel needs its background service. Check it with:");
+            horizontal-alignment: center;
+            font-size: 15px;
+            color: Theme.text-2;
+        }
+        HorizontalLayout {
+            alignment: center;
+            Rectangle {
+                width: cmd.preferred-width + 32px;
+                height: 40px;
+                border-radius: 8px;
+                background: Theme.well;
+                border-width: 1px;
+                border-color: Theme.panel-border;
+                cmd := Text {
+                    text: "systemctl status kestreld";
+                    font-family: Theme.mono;
+                    font-size: 15px;
+                    color: Theme.accent;
+                }
+            }
+        }
+        if Kestrel.offline-reason != "": Text {
+            text: Kestrel.offline-reason;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+            font-size: 12px;
+            color: Theme.text-3;
+        }
+        HorizontalLayout {
+            alignment: center;
+            NeonButton {
+                text: @tr("Retry");
+                primary: true;
+                clicked => {
+                    Kestrel.retry();
+                }
+            }
+        }
+        Text {
+            text: @tr("Retrying every 3 seconds");
+            horizontal-alignment: center;
+            font-size: 13px;
+            color: Theme.text-3;
+        }
+    }
+}

@@ -5,7 +5,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 if [[ $EUID -ne 0 ]]; then
-	cargo build --release --locked
+	cargo build --release --locked -p kestreld -p kestrelctl
 	exec sudo "$0" "$@"
 fi
 

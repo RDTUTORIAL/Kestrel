@@ -1,0 +1,22 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import { Theme } from "../theme.slint";
+
+// A translucent panel with a thin cyan border; `glow` lights the border.
+export component GlassPanel inherits Rectangle {
+    in property <bool> glow: false;
+    background: Theme.panel;
+    border-radius: Theme.radius;
+    border-width: 1px;
+    border-color: root.glow ? Theme.accent : Theme.panel-border;
+    drop-shadow-color: root.glow ? Theme.glow : transparent;
+    drop-shadow-blur: root.glow ? Theme.glow-blur : 0px;
+}
+
+// A capitalised section label.
+export component Caption inherits Text {
+    font-family: Theme.heading;
+    font-weight: 700;
+    font-size: 15px;
+    letter-spacing: 1.5px;
+    color: Theme.text-2;
+}

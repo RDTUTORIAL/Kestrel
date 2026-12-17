@@ -1,0 +1,47 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import { ActionArea } from "action-area.slint";
+import { Theme } from "../theme.slint";
+
+// An on/off switch. The owner keeps `checked` and updates it from `toggled`.
+export component NeonToggle inherits Rectangle {
+    in property <bool> checked;
+    in property <bool> enabled: true;
+    in property <string> label;
+    callback toggled(bool);
+
+    width: 60px;
+    height: 32px;
+    border-radius: 16px;
+    background: root.checked ? Theme.accent : Theme.track;
+    border-width: 1px;
+    border-color: root.checked ? Theme.accent : Theme.panel-border;
+    drop-shadow-color: root.checked ? Theme.glow : transparent;
+    drop-shadow-blur: 14px;
+    opacity: root.enabled ? 1 : 0.4;
+    accessible-role: checkbox;
+    accessible-label: root.label;
+    accessible-checkable: true;
+    accessible-checked: root.checked;
+    accessible-enabled: root.enabled;
+    accessible-action-default => {
+        if root.enabled {
+            root.toggled(!root.checked);
+        }
+    }
+
+    Rectangle {
+        x: root.checked ? parent.width - self.width - 4px : 4px;
+        width: 24px;
+        height: 24px;
+        border-radius: 12px;
+        background: Theme.text;
+        animate x { duration: 140ms; easing: ease-out; }
+    }
+    ActionArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => {
+            root.toggled(!root.checked);
+        }
+    }
+}

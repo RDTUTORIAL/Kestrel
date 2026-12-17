@@ -1,0 +1,228 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import { ActionArea } from "../components/action-area.slint";
+import { Theme } from "../theme.slint";
+import { Kestrel, Names } from "../state.slint";
+import { GlassPanel, Caption } from "../components/glass-panel.slint";
+import { KeyboardView, Swatch } from "../components/keyboard-view.slint";
+import { ColorEditor } from "../components/color-editor.slint";
+import { NeonButton } from "../components/neon-button.slint";
+import { NeonSlider } from "../components/neon-slider.slint";
+import { NeonToggle } from "../components/neon-toggle.slint";
+import { Segmented } from "../components/segmented.slint";
+import { Dropdown } from "../components/dropdown.slint";
+
+component Row {
+    in property <string> text;
+    in property <bool> enabled: true;
+    min-height: 40px;
+    HorizontalLayout {
+        spacing: 10px;
+        Text {
+            width: 96px;
+            wrap: word-wrap;
+            text: root.text;
+            vertical-alignment: center;
+            font-size: 15px;
+            color: root.enabled ? Theme.text : Theme.text-3;
+        }
+        @children
+    }
+}
+
+export component KeyboardPage {
+    // Zone 0–3, or 4 for the effect colour.
+    property <int> target: Kestrel.has-kbd-zones ? 0 : 4;
+    property <color> target-color: root.target == 4 ? Kestrel.kbd-color : Kestrel.zones[root.target].color;
+    property <string> target-key: root.target == 4 ? "kbd.color" : "kbd.zone" + (root.target + 1);
+
+    VerticalLayout {
+        spacing: 16px;
+        if Kestrel.has-kbd-zones: GlassPanel {
+            vertical-stretch: 0;
+            VerticalLayout {
+                padding: 16px;
+                spacing: 10px;
+                KeyboardView {
+                    height: 190px;
+                    zones: Kestrel.zones;
+                    selected: root.target;
+                    brightness: Kestrel.kbd-brightness;
+                    select(i) => {
+                        root.target = i;
+                    }
+                }
+                HorizontalLayout {
+                    alignment: center;
+                    spacing: 18px;
+                    for z[i] in Kestrel.zones: VerticalLayout {
+                        spacing: 6px;
+                        Swatch {
+                            width: 64px;
+                            height: 30px;
+                            zone: z;
+                            selected: i == root.target;
+                            ActionArea {
+                                mouse-cursor: pointer;
+                                clicked => {
+                                    root.target = i;
+                                }
+                            }
+                        }
+                        Text {
+                            text: @tr("Zone {}", i + 1);
+                            horizontal-alignment: center;
+                            font-size: 13px;
+                            color: i == root.target ? Theme.text : Theme.text-2;
+                        }
+                    }
+                }
+            }
+        }
+        HorizontalLayout {
+            spacing: 16px;
+            if Kestrel.has-kbd-zones || Kestrel.has-kbd-color: GlassPanel {
+                horizontal-stretch: 1;
+                VerticalLayout {
+                    padding: 16px;
+                    spacing: 10px;
+                    Caption {
+                        text: root.target == 4 ? @tr("EFFECT COLOUR") : @tr("ZONE {} COLOUR", root.target + 1);
+                    }
+                    ColorEditor {
+                        label: root.target == 4 ? @tr("Effect colour") : @tr("Zone {}", root.target + 1);
+                        value: root.target-color;
+                        enabled: root.target < 4 || Kestrel.kbd-uses-color;
+                        changed(c, done) => {
+                            Kestrel.set-color(root.target-key, c, done);
+                        }
+                        hex-entered(t) => {
+                            Kestrel.set-color-hex(root.target-key, t);
+                        }
+                    }
+                    if Kestrel.has-kbd-zones: HorizontalLayout {
+                        alignment: start;
+                        NeonButton {
+                            text: @tr("Apply to all zones");
+                            enabled: root.target < 4 ? Kestrel.zones[root.target].known : Kestrel.kbd-uses-color;
+                            clicked => {
+                                Kestrel.set-all-zones(root.target-color);
+                            }
+                        }
+                    }
+                }
+            }
+            GlassPanel {
+                horizontal-stretch: 1;
+                VerticalLayout {
+                    padding: 16px;
+                    spacing: 10px;
+                    Caption {
+                        text: @tr("LIGHTING");
+                    }
+                    if Kestrel.has-kbd-brightness: Row {
+                        text: @tr("Brightness");
+                        NeonSlider {
+                            label: @tr("Keyboard brightness");
+                            value: Kestrel.kbd-brightness;
+                            changed(v) => {
+                                Kestrel.kbd-brightness = v;
+                                Kestrel.set-int("kbd.brightness", v, false);
+                            }
+                            released(v) => {
+                                Kestrel.set-int("kbd.brightness", v, true);
+                            }
+                        }
+                    }
+                    if Kestrel.has-kbd-effect: Row {
+                        text: @tr("Effect");
+                        Dropdown {
+                            label: @tr("Keyboard effect");
+                            labels: [@tr("Static"), @tr("Breathing"), @tr("Neon"), @tr("Wave"), @tr("Shifting"), @tr("Zoom"), @tr("Meteor"), @tr("Twinkling")];
+                            current: Kestrel.kbd-effect;
+                            selected(i) => {
+                                Kestrel.kbd-effect = i;
+                                Kestrel.set-text("kbd.effect", Names.kbd-effects[i]);
+                            }
+                        }
+                    }
+                    if Kestrel.has-kbd-speed: Row {
+                        text: @tr("Speed");
+                        enabled: Kestrel.kbd-uses-speed;
+                        NeonSlider {
+                            label: @tr("Effect speed");
+                            minimum: 1;
+                            maximum: 9;
+                            unit: "";
+                            enabled: Kestrel.kbd-uses-speed;
+                            value: Kestrel.kbd-speed;
+                            changed(v) => {
+                                Kestrel.kbd-speed = v;
+                                Kestrel.set-int("kbd.speed", v, false);
+                            }
+                            released(v) => {
+                                Kestrel.set-int("kbd.speed", v, true);
+                            }
+                        }
+                    }
+                    if Kestrel.has-kbd-direction: Row {
+                        text: @tr("Direction");
+                        enabled: Kestrel.kbd-uses-direction;
+                        Segmented {
+                            label: @tr("Direction");
+                            labels: [@tr("Right"), @tr("Left"), @tr("Up"), @tr("Down")];
+                            enabled: Kestrel.kbd-uses-direction;
+                            current: Kestrel.kbd-direction;
+                            selected(i) => {
+                                Kestrel.kbd-direction = i;
+                                Kestrel.set-text("kbd.direction", Names.directions[i]);
+                            }
+                        }
+                    }
+                    if Kestrel.has-kbd-color: Row {
+                        text: @tr("Effect colour");
+                        enabled: Kestrel.kbd-uses-color;
+                        HorizontalLayout {
+                            alignment: start;
+                            Swatch {
+                                width: 64px;
+                                height: 30px;
+                                y: 5px;
+                                zone: { color: Kestrel.kbd-color, known: true };
+                                selected: root.target == 4;
+                                opacity: Kestrel.kbd-uses-color ? 1 : 0.4;
+                                accessible-role: button;
+                                accessible-label: @tr("Effect colour");
+                                accessible-enabled: Kestrel.kbd-uses-color;
+                                accessible-action-default => {
+                                    if Kestrel.kbd-uses-color { root.target = 4; }
+                                }
+                                ActionArea {
+                                    enabled: Kestrel.kbd-uses-color;
+                                    mouse-cursor: pointer;
+                                    clicked => {
+                                        root.target = 4;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if Kestrel.has-kbd-timeout: Row {
+                        text: @tr("Turn off after 30 s idle");
+                        HorizontalLayout {
+                            alignment: start;
+                            NeonToggle {
+                                y: 4px;
+                                label: @tr("Turn off after 30 s idle");
+                                checked: Kestrel.kbd-timeout;
+                                toggled(on) => {
+                                    Kestrel.kbd-timeout = on;
+                                    Kestrel.set-int("kbd.timeout", on ? 30 : 0, true);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

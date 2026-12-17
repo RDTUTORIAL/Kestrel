@@ -1,0 +1,110 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import { Theme } from "../theme.slint";
+import { Kestrel, Names } from "../state.slint";
+import { GlassPanel, Caption } from "../components/glass-panel.slint";
+import { ColorEditor } from "../components/color-editor.slint";
+import { NeonSlider } from "../components/neon-slider.slint";
+import { Segmented } from "../components/segmented.slint";
+
+export component LogoPage {
+    property <bool> off: Kestrel.logo-brightness == 0;
+    HorizontalLayout {
+        spacing: 20px;
+        GlassPanel {
+            horizontal-stretch: 1;
+            min-height: 420px;
+            accessible-role: image;
+            accessible-label: root.off ? @tr("Logo off") : @tr("Logo preview");
+            Rectangle {
+                width: min(parent.width, parent.height) * 0.6;
+                height: self.width;
+                border-radius: self.width / 2;
+                background: root.off ? transparent : @radial-gradient(circle, Kestrel.logo-color.with-alpha(0.22 * Kestrel.logo-brightness / 100) 0%, transparent 70%);
+            }
+            Image {
+                x: (parent.width - self.width) / 2;
+                width: min(parent.width, parent.height) * 0.45;
+                height: self.width;
+                source: @image-url("../assets/emblem.svg");
+                colorize: root.off ? Theme.text-3 : Kestrel.logo-color;
+                opacity: root.off ? 0.5 : 0.35 + 0.65 * Kestrel.logo-brightness / 100;
+            }
+            if root.off: Text {
+                y: parent.height - 64px;
+                text: @tr("OFF");
+                font-family: Theme.heading;
+                font-weight: 700;
+                font-size: 22px;
+                letter-spacing: 3px;
+                color: Theme.text-3;
+            }
+        }
+        GlassPanel {
+            horizontal-stretch: 1;
+            VerticalLayout {
+                padding: 20px;
+                spacing: 14px;
+                if Kestrel.has-logo-color: Caption {
+                    text: @tr("COLOUR");
+                }
+                if Kestrel.has-logo-color: ColorEditor {
+                    label: @tr("Logo colour");
+                    value: Kestrel.logo-color;
+                    changed(c, done) => {
+                        Kestrel.set-color("logo.color", c, done);
+                    }
+                    hex-entered(t) => {
+                        Kestrel.set-color-hex("logo.color", t);
+                    }
+                }
+                if Kestrel.has-logo-brightness: Caption {
+                    text: @tr("BRIGHTNESS");
+                }
+                if Kestrel.has-logo-brightness: NeonSlider {
+                    label: @tr("Logo brightness");
+                    value: Kestrel.logo-brightness;
+                    changed(v) => {
+                        Kestrel.logo-brightness = v;
+                        Kestrel.set-int("logo.brightness", v, false);
+                    }
+                    released(v) => {
+                        Kestrel.set-int("logo.brightness", v, true);
+                    }
+                }
+                if Kestrel.has-logo-effect: Caption {
+                    text: @tr("EFFECT");
+                }
+                if Kestrel.has-logo-effect: Segmented {
+                    label: @tr("Logo effect");
+                    labels: [@tr("Static"), @tr("Breathing"), @tr("Neon")];
+                    current: Kestrel.logo-effect;
+                    selected(i) => {
+                        Kestrel.logo-effect = i;
+                        Kestrel.set-text("logo.effect", Names.logo-effects[i]);
+                    }
+                }
+                if Kestrel.has-logo-speed: Caption {
+                    text: @tr("SPEED");
+                }
+                if Kestrel.has-logo-speed: NeonSlider {
+                    label: @tr("Logo speed");
+                    minimum: 1;
+                    maximum: 5;
+                    unit: "";
+                    enabled: Kestrel.logo-effect != 0;
+                    value: Kestrel.logo-speed;
+                    changed(v) => {
+                        Kestrel.logo-speed = v;
+                        Kestrel.set-int("logo.speed", v, false);
+                    }
+                    released(v) => {
+                        Kestrel.set-int("logo.speed", v, true);
+                    }
+                }
+                Rectangle {
+                    vertical-stretch: 1;
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,132 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import { ActionArea } from "action-area.slint";
+import { Theme } from "../theme.slint";
+import { NeonSlider } from "neon-slider.slint";
+import { TextField } from "text-field.slint";
+
+// Picks a colour: presets, RGB sliders and a hex field. `changed` carries
+// whether the edit is finished (false while a slider moves).
+export component ColorEditor {
+    in property <color> value;
+    in property <bool> enabled: true;
+    // Names the colour for screen readers and tests, e.g. "Zone 1".
+    in property <string> label;
+    callback changed(color, bool);
+    callback hex-entered(string);
+
+    property <[string]> digits: ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "a", "b", "c", "d", "e", "f"];
+    property <[color]> presets: [#ff0000, #ff6a00, #ffb020, #ffee00, #7dff00, #00ff66, #00e5ff, #0080ff, #2a3cff, #a855f7, #ff00c8, #ffffff];
+
+    function hex2(v: int) -> string {
+        return root.digits[floor(v / 16)] + root.digits[Math.mod(v, 16)];
+    }
+    function hex() -> string {
+        return "#" + root.hex2(root.value.red) + root.hex2(root.value.green) + root.hex2(root.value.blue);
+    }
+
+    opacity: root.enabled ? 1 : 0.4;
+    changed value => {
+        if !field.has-focus {
+            field.text = root.hex();
+        }
+    }
+    init => {
+        field.text = root.hex();
+    }
+
+    VerticalLayout {
+        spacing: 12px;
+        HorizontalLayout {
+            spacing: 12px;
+            Rectangle {
+                width: 38px;
+                height: 38px;
+                border-radius: 8px;
+                background: root.value;
+                border-width: 1px;
+                border-color: Theme.text.with-alpha(0.3);
+                drop-shadow-color: root.value.with-alpha(0.6);
+                drop-shadow-blur: 14px;
+            }
+            field := TextField {
+                horizontal-stretch: 1;
+                mono: true;
+                label: root.label + " hex";
+                accepted(t) => {
+                    if root.enabled {
+                        root.hex-entered(t);
+                    }
+                }
+            }
+        }
+        HorizontalLayout {
+            spacing: 5px;
+            for c[i] in root.presets: Rectangle {
+                min-width: 20px;
+                preferred-width: 26px;
+                horizontal-stretch: 1;
+                height: 26px;
+                border-radius: 6px;
+                background: c;
+                border-width: pta.has-hover ? 2px : 1px;
+                border-color: pta.has-hover ? Theme.text : #ffffff33;
+                accessible-role: button;
+                accessible-label: @tr("{} preset {}", root.label, i + 1);
+                accessible-action-default => {
+                    if root.enabled {
+                        root.changed(c, true);
+                    }
+                }
+                pta := ActionArea {
+                    enabled: root.enabled;
+                    mouse-cursor: pointer;
+                    clicked => {
+                        root.changed(c, true);
+                    }
+                }
+            }
+        }
+        NeonSlider {
+            label: root.label + " R";
+            maximum: 255;
+            unit: "";
+            tint: #ff3d5a;
+            enabled: root.enabled;
+            value: root.value.red;
+            changed(v) => {
+                root.changed(rgb(v, root.value.green, root.value.blue), false);
+            }
+            released(v) => {
+                root.changed(rgb(v, root.value.green, root.value.blue), true);
+            }
+        }
+        NeonSlider {
+            label: root.label + " G";
+            maximum: 255;
+            unit: "";
+            tint: #3dff8a;
+            enabled: root.enabled;
+            value: root.value.green;
+            changed(v) => {
+                root.changed(rgb(root.value.red, v, root.value.blue), false);
+            }
+            released(v) => {
+                root.changed(rgb(root.value.red, v, root.value.blue), true);
+            }
+        }
+        NeonSlider {
+            label: root.label + " B";
+            maximum: 255;
+            unit: "";
+            tint: #3d8aff;
+            enabled: root.enabled;
+            value: root.value.blue;
+            changed(v) => {
+                root.changed(rgb(root.value.red, root.value.green, v), false);
+            }
+            released(v) => {
+                root.changed(rgb(root.value.red, root.value.green, v), true);
+            }
+        }
+    }
+}

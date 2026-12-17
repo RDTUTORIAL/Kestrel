@@ -1,0 +1,67 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import { Theme } from "../theme.slint";
+import { NeonButton } from "neon-button.slint";
+
+// A modal box over a dimmed window. Children go between the text and the buttons.
+export component Dialog inherits Rectangle {
+    in property <string> title;
+    in property <string> text;
+    in property <string> confirm-text;
+    in property <bool> confirm-enabled: true;
+    callback confirmed;
+    callback cancelled;
+
+    background: #000000b3;
+    TouchArea { }
+    Rectangle {
+        width: 480px;
+        height: box.preferred-height;
+        border-radius: Theme.radius;
+        background: Theme.panel-solid;
+        border-width: 1px;
+        border-color: Theme.accent.with-alpha(0.6);
+        drop-shadow-color: Theme.glow;
+        drop-shadow-blur: 24px;
+        accessible-role: groupbox;
+        accessible-label: root.title;
+        box := VerticalLayout {
+            padding: 24px;
+            spacing: 16px;
+            Text {
+                text: root.title.to-uppercase();
+                font-family: Theme.heading;
+                font-weight: 700;
+                font-size: 22px;
+                letter-spacing: 1.5px;
+                color: Theme.text;
+            }
+            if root.text != "": Text {
+                text: root.text;
+                wrap: word-wrap;
+                font-size: 14px;
+                color: Theme.text-2;
+            }
+            @children
+            HorizontalLayout {
+                alignment: end;
+                spacing: 12px;
+                NeonButton {
+                    in-dialog: true;
+                    text: @tr("Cancel");
+                    clicked => {
+                        root.cancelled();
+                    }
+                }
+                NeonButton {
+                    in-dialog: true;
+                    text: root.confirm-text;
+                    primary: true;
+                    enabled: root.confirm-enabled;
+                    clicked => {
+                        root.confirmed();
+                    }
+                }
+            }
+        }
+    }
+}

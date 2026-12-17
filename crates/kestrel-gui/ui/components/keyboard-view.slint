@@ -1,0 +1,97 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import { ActionArea } from "action-area.slint";
+import { Theme } from "../theme.slint";
+import { ZoneView } from "../state.slint";
+import { KeyLayout } from "../keyboard-layout.slint";
+
+// The keyboard from above, lit per zone. Clicking a zone selects it.
+export component KeyboardView {
+    in property <[ZoneView]> zones;
+    in property <int> selected;
+    // 0–100; dims the glow.
+    in property <int> brightness: 100;
+    callback select(int);
+
+    property <length> unit: min(self.width / KeyLayout.width, self.height / KeyLayout.height);
+    property <float> lit: 0.25 + 0.75 * clamp(root.brightness, 0, 100) / 100;
+
+    min-height: 180px;
+    preferred-height: 220px;
+
+    body := Rectangle {
+        width: KeyLayout.width * root.unit + 20px;
+        height: KeyLayout.height * root.unit + 20px;
+        border-radius: 12px;
+        background: #090d12;
+        border-width: 1px;
+        border-color: Theme.panel-border;
+
+        // Glow under each zone.
+        for z[i] in root.zones: Rectangle {
+            x: 10px + i * KeyLayout.width / 4 * root.unit + 8px;
+            y: 18px;
+            width: KeyLayout.width / 4 * root.unit - 16px;
+            height: parent.height - 36px;
+            border-radius: 20px;
+            background: z.known ? z.color.with-alpha(0.10 * root.lit) : transparent;
+            drop-shadow-color: z.known ? z.color.with-alpha(0.45 * root.lit) : transparent;
+            drop-shadow-blur: 26px;
+        }
+        for k in KeyLayout.keys: Rectangle {
+            property <ZoneView> zv: root.zones[k.zone];
+            x: 10px + k.x * root.unit;
+            y: 10px + k.y * root.unit;
+            width: k.w * root.unit;
+            height: k.h * root.unit;
+            border-radius: 3px;
+            border-width: 1px;
+            border-color: self.zv.known ? self.zv.color.with-alpha(0.9 * root.lit) : Theme.text-3;
+            background: self.zv.known ? self.zv.color.with-alpha(0.16 * root.lit) : #0e141b;
+            opacity: k.zone == root.selected || root.selected < 0 ? 1 : 0.75;
+        }
+        // Selection outline and click targets, one per zone.
+        for z[i] in root.zones: Rectangle {
+            x: 10px + i * KeyLayout.width / 4 * root.unit - 4px;
+            y: 4px;
+            width: KeyLayout.width / 4 * root.unit + 8px;
+            height: parent.height - 8px;
+            border-radius: 8px;
+            border-width: i == root.selected ? 2px : 0px;
+            border-color: Theme.accent;
+            accessible-role: button;
+            accessible-label: @tr("Zone {}", i + 1);
+            accessible-checkable: true;
+            accessible-checked: i == root.selected;
+            accessible-action-default => {
+                root.select(i);
+            }
+            ActionArea {
+                mouse-cursor: pointer;
+                clicked => {
+                    root.select(i);
+                }
+            }
+        }
+    }
+}
+
+// A zone colour, hatched while unknown.
+export component Swatch inherits Rectangle {
+    in property <ZoneView> zone;
+    in property <bool> selected;
+    border-radius: 8px;
+    clip: true;
+    background: root.zone.known ? root.zone.color : #0e141b;
+    border-width: root.selected ? 2.5px : 1px;
+    border-color: root.selected ? Theme.accent : #ffffff33;
+    drop-shadow-color: root.selected ? Theme.glow : transparent;
+    drop-shadow-blur: 12px;
+    if !root.zone.known: Image {
+        width: parent.width;
+        height: parent.height;
+        source: @image-url("../assets/hatch.svg");
+        horizontal-tiling: repeat;
+        vertical-tiling: repeat;
+        opacity: 0.5;
+    }
+}

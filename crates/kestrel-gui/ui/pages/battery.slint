@@ -1,0 +1,205 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import { ActionArea } from "../components/action-area.slint";
+import { RingSegment } from "../components/ring-segment.slint";
+import { Theme } from "../theme.slint";
+import { Kestrel, Ui } from "../state.slint";
+import { GlassPanel, Caption } from "../components/glass-panel.slint";
+import { Segmented } from "../components/segmented.slint";
+import { NeonButton } from "../components/neon-button.slint";
+
+component LimitCard inherits Rectangle {
+    in property <int> limit;
+    in property <string> text;
+    in property <bool> active;
+    callback clicked;
+    horizontal-stretch: 1;
+    min-height: 120px;
+    border-radius: Theme.radius;
+    border-width: self.active ? 2px : 1px;
+    border-color: self.active ? Theme.accent : ta.has-hover ? Theme.accent.with-alpha(0.5) : Theme.panel-border;
+    background: self.active ? @linear-gradient(135deg, #00e5ff2e 0%, #0e141bf0 60%, #a855f733 100%) : Theme.panel;
+    drop-shadow-color: self.active ? Theme.glow : transparent;
+    drop-shadow-blur: Theme.glow-blur;
+    accessible-role: button;
+    accessible-label: root.limit + "%";
+    accessible-checkable: true;
+    accessible-checked: root.active;
+    accessible-action-default => {
+        root.clicked();
+    }
+    VerticalLayout {
+        alignment: center;
+        spacing: 6px;
+        Text {
+            text: root.limit + " %";
+            horizontal-alignment: center;
+            font-family: Theme.mono;
+            font-weight: 700;
+            font-size: 40px;
+            color: Theme.text;
+        }
+        Text {
+            text: root.text;
+            horizontal-alignment: center;
+            font-size: 15px;
+            color: Theme.text-2;
+        }
+    }
+    ta := ActionArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+export component BatteryPage {
+    property <int> pct: max(0, Kestrel.battery-percent);
+    property <int> segments: 48;
+    property <string> status: Kestrel.battery-status == "Charging" ? @tr("Charging") : Kestrel.battery-status == "Discharging" ? @tr("Discharging") : Kestrel.battery-status == "Full" ? @tr("Full") : Kestrel.battery-status == "Not charging" ? @tr("Not charging") : @tr("Unknown");
+
+    VerticalLayout {
+        spacing: 20px;
+        HorizontalLayout {
+            spacing: 20px;
+            GlassPanel {
+                width: 340px;
+                min-height: 300px;
+                // Level ring: 48 segments around the full circle.
+                Rectangle {
+                    y: 24px;
+                    width: 210px;
+                    height: 210px;
+                    for i in root.segments: RingSegment {
+                        inner: 41;
+                        start: (-90 + i * 360 / root.segments) * 1deg;
+                        end: (-90 + (i + 0.72) * 360 / root.segments) * 1deg;
+                        width: parent.width;
+                        height: parent.height;
+                        fill: i < round(root.pct * root.segments / 100) ? Theme.accent.mix(Theme.violet, 1 - i / root.segments) : Theme.track;
+                    }
+                    Text {
+                        text: Kestrel.battery-percent < 0 ? "—" : Kestrel.battery-percent + "%";
+                        font-family: Theme.mono;
+                        font-weight: 700;
+                        font-size: 44px;
+                        color: Theme.text;
+                        accessible-role: text;
+                        accessible-label: @tr("Battery level");
+                    }
+                }
+                VerticalLayout {
+                    y: 250px;
+                    height: parent.height - 260px;
+                    alignment: start;
+                    spacing: 4px;
+                    Text {
+                        text: root.status;
+                        horizontal-alignment: center;
+                        font-family: Theme.heading;
+                        font-weight: 700;
+                        font-size: 20px;
+                        letter-spacing: 1.5px;
+                        color: Theme.text;
+                    }
+                    Text {
+                        text: Kestrel.on-ac ? @tr("Charger connected") : @tr("On battery");
+                        horizontal-alignment: center;
+                        font-size: 14px;
+                        color: Theme.text-2;
+                    }
+                }
+            }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: 20px;
+                if Kestrel.has-charge-limit: GlassPanel {
+                    VerticalLayout {
+                        padding: 20px;
+                        spacing: 14px;
+                        Caption {
+                            text: @tr("CHARGE LIMIT");
+                        }
+                        HorizontalLayout {
+                            spacing: 16px;
+                            LimitCard {
+                                limit: 80;
+                                text: @tr("Longer battery life");
+                                active: Kestrel.charge-limit == 80;
+                                clicked => {
+                                    Kestrel.charge-limit = 80;
+                                    Kestrel.set-int("battery.charge_limit", 80, true);
+                                }
+                            }
+                            LimitCard {
+                                limit: 100;
+                                text: @tr("Full charge");
+                                active: Kestrel.charge-limit == 100;
+                                clicked => {
+                                    Kestrel.charge-limit = 100;
+                                    Kestrel.set-int("battery.charge_limit", 100, true);
+                                }
+                            }
+                        }
+                    }
+                }
+                if Kestrel.has-usb-floor: GlassPanel {
+                    VerticalLayout {
+                        padding: 20px;
+                        spacing: 14px;
+                        Caption {
+                            text: @tr("USB CHARGING WHILE OFF");
+                        }
+                        Text {
+                            text: @tr("Keep the USB port powered until the battery falls to:");
+                            wrap: word-wrap;
+                            font-size: 14px;
+                            color: Theme.text-2;
+                        }
+                        Segmented {
+                            label: @tr("USB charging");
+                            labels: ["10 %", "20 %", "30 %"];
+                            current: Kestrel.usb-floor == 30 ? 2 : Kestrel.usb-floor == 20 ? 1 : 0;
+                            selected(i) => {
+                                Kestrel.usb-floor = 10 + i * 10;
+                                Kestrel.set-int("battery.usb_floor", 10 + i * 10, true);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        GlassPanel {
+            HorizontalLayout {
+                padding: 20px;
+                cross-axis-alignment: center;
+                spacing: 16px;
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 6px;
+                    Caption {
+                        text: @tr("CALIBRATION");
+                    }
+                    Text {
+                        text: @tr("Runs a full discharge and charge to re-measure the battery. Kestrel cannot tell whether a cycle is running.");
+                        wrap: word-wrap;
+                        font-size: 14px;
+                        color: Theme.text-2;
+                    }
+                }
+                NeonButton {
+                    text: @tr("Start");
+                    clicked => {
+                        Ui.dialog = 1;
+                    }
+                }
+                NeonButton {
+                    text: @tr("Stop");
+                    clicked => {
+                        Kestrel.calibrate(false);
+                    }
+                }
+            }
+        }
+    }
+}

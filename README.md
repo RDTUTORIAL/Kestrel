@@ -4,11 +4,13 @@ Linux controls for Acer gaming laptops: performance modes, fans, keyboard RGB,
 lid logo and battery care, with profiles that survive reboots and follow the
 charger.
 
-Kestrel has two parts:
+Kestrel has three parts:
 - `kestrel_wmi`, a kernel driver for the lighting and battery features. Fans
   and performance modes stay with the kernel's own `acer_wmi` driver.
 - `kestreld` and `kestrelctl`, a settings daemon and its command-line client.
   The daemon keeps profiles and rules, and replaces power-profiles-daemon.
+- `kestrel`, a Slint desktop app for the same daemon. It shows live temperatures
+  and fan speeds and supports English and Indonesian.
 
 Not affiliated with Acer. "Predator" is a trademark of Acer Inc.
 
@@ -44,6 +46,25 @@ This installs `kestreld` and `kestrelctl`, starts `kestreld.service`, and
 disables and masks `power-profiles-daemon`. Desktop power-profile switches and
 `powerprofilesctl` keep working through Kestrel. `tools/uninstall-daemon.sh`
 reverses it (`--purge` also removes `/etc/kestrel`).
+
+## Desktop app
+
+Install the daemon first. The GUI requires Rust 1.95 or later and a graphical
+session. To run it from the checkout without installing it, use
+`cargo run --locked -p kestrel-gui`. To install the release build, run as your
+regular user:
+
+```sh
+tools/install-gui.sh
+```
+
+Open **Kestrel** from the application menu or run `kestrel`. The app follows
+the system language. Try `LANGUAGE=id kestrel` for Indonesian. It uses the
+same system D-Bus and polkit checks as the CLI. Never run the GUI with sudo.
+
+The keyboard preview hatches zones whose colours are unknown. Select a zone
+and use a preset or enter a hex value such as `#00e5ff`. Changes are live.
+Use **Save** to keep profile settings. Battery settings persist separately.
 
 ## Usage
 
@@ -92,7 +113,9 @@ These files are the driver's interface; with the daemon installed, use
 make -C tests check     # unit tests for the payload encoders
 make -C driver          # build against the running kernel
 sudo tools/hwtest.sh    # interactive hardware test (module loaded)
-cargo test --workspace  # daemon and CLI tests (needs dbus-daemon)
+cargo build --locked -p kestreld  # binary for the isolated GUI integration test
+cargo test --locked --workspace  # needs dbus-daemon, no display or real hardware
+cargo run --locked -p kestrel-gui --example screenshot -- target/screens id small
 cargo clippy --workspace --all-targets -- -D warnings
 sudo tools/daemon-hwtest.sh   # interactive test of the installed daemon
 ```
@@ -104,5 +127,5 @@ Hardware notes: `docs/hardware/acer-gaming-wmi.md`.
 
 ## License
 
-The driver is GPL-2.0 (`LICENSE`). The daemon and CLI (`crates/`) are
+The driver is GPL-2.0 (`LICENSE`). The Rust crates are
 GPL-3.0-or-later (`LICENSE-GPL-3.0`).

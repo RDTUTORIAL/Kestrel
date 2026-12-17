@@ -4,7 +4,9 @@ members = [
     "crates/kestrel-hw",
     "crates/kestrel-core",
     "crates/kestreld",
+    "crates/kestrel-client",
     "crates/kestrelctl",
+    "crates/kestrel-gui",
 ]
 
 [workspace.package]
@@ -16,12 +18,16 @@ rust-version = "1.85"
 [workspace.dependencies]
 kestrel-hw = { path = "crates/kestrel-hw" }
 kestrel-core = { path = "crates/kestrel-core" }
+kestrel-client = { path = "crates/kestrel-client" }
 kestrelctl = { path = "crates/kestrelctl" }
 clap = { version = "4.6", features = ["derive"] }
 futures-util = { version = "0.3", default-features = false }
 libc = "0.2"
+i-slint-backend-testing = "1.19"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
+slint = "1.19"
+slint-build = "1.19"
 tempfile = "3.27"
 tokio = { version = "1.54", features = ["rt-multi-thread", "macros", "time", "sync", "signal", "process", "io-util"] }
 toml = "1.2"

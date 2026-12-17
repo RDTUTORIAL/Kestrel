@@ -1,0 +1,100 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import { ActionArea } from "action-area.slint";
+import { Theme } from "../theme.slint";
+
+// A styled drop-down list. The owner keeps `current` and updates it from `selected`.
+export component Dropdown {
+    in property <[string]> labels;
+    in property <int> current;
+    in property <bool> enabled: true;
+    in property <string> label;
+    // Shown for an empty entry, e.g. "None".
+    in property <string> empty-text;
+    callback selected(int);
+
+    function shown(t: string) -> string {
+        return t == "" ? root.empty-text : t;
+    }
+
+    min-width: 200px;
+    height: 38px;
+    opacity: root.enabled ? 1 : 0.4;
+    accessible-role: combobox;
+    accessible-label: root.label;
+    accessible-value: root.shown(root.labels[root.current]);
+    accessible-enabled: root.enabled;
+    accessible-action-expand => {
+        if root.enabled { popup.show(); }
+    }
+
+    Rectangle {
+        border-radius: 8px;
+        border-width: 1px;
+        border-color: ta.has-hover ? Theme.accent : Theme.panel-border;
+        background: Theme.well;
+        HorizontalLayout {
+            padding-left: 12px;
+            padding-right: 10px;
+            spacing: 8px;
+            Text {
+                horizontal-stretch: 1;
+                text: root.shown(root.labels[root.current]);
+                color: Theme.text;
+                font-size: 14px;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            Image {
+                width: 16px;
+                source: @image-url("../assets/icons/chevron.svg");
+                colorize: Theme.text-2;
+            }
+        }
+    }
+    ta := ActionArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => {
+            popup.show();
+        }
+    }
+    popup := PopupWindow {
+        x: 0;
+        y: root.height + 4px;
+        width: root.width;
+        height: root.labels.length * 34px + 10px;
+        Rectangle {
+            border-radius: 8px;
+            border-width: 1px;
+            border-color: Theme.accent.with-alpha(0.5);
+            background: Theme.panel-solid;
+            drop-shadow-color: #000000aa;
+            drop-shadow-blur: 16px;
+            VerticalLayout {
+                padding: 5px;
+                for l[i] in root.labels: Rectangle {
+                    height: 34px;
+                    border-radius: 6px;
+                    background: ita.has-hover ? Theme.accent.with-alpha(0.14) : transparent;
+                    accessible-role: list-item;
+                    accessible-label: root.shown(l);
+                    accessible-item-selected: i == root.current;
+                    accessible-action-default => {
+                        root.selected(i);
+                    }
+                    Text {
+                        x: 10px;
+                        text: root.shown(l);
+                        color: i == root.current ? Theme.accent : Theme.text;
+                        font-size: 14px;
+                    }
+                    ita := ActionArea {
+                        clicked => {
+                            root.selected(i);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

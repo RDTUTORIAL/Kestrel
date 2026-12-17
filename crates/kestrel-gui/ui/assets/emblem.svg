@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- Kestrel emblem: an original geometric falcon head facing right,
+       with the kestrel's cheek stripe and three speed lines. -->
+  <g fill="#ffffff">
+    <path fill-rule="evenodd" d="M20 56 L18 42 L13 30 L25 16 L41 10 L52 11 L59 16 L62 24 L59 31 L56 24 L49 23 L43 27 L34 37 L29 50 Z
+      M48 14.5 L42.5 16 L46 19 Z
+      M40 20.5 L44 21.5 L34.5 35 L33.5 30 Z"/>
+    <path d="M1 30 L13 27.5 L11.5 31.5 Z"/>
+    <path d="M3 38.5 L15 34.5 L15 38.5 Z"/>
+    <path d="M6 47 L17 41.5 L17.5 45.5 Z"/>
+  </g>
+</svg>

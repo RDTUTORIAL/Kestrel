@@ -1,0 +1,31 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import { Theme } from "../theme.slint";
+import { Ui } from "../state.slint";
+
+// Mouse and keyboard activation share one handler. While a modal is open,
+// only its buttons participate in tab navigation.
+export component ActionArea inherits TouchArea {
+    in property <bool> in-dialog: false;
+    forward-focus: keys;
+    keys := FocusScope {
+        x: 0px;
+        width: 0px;
+        enabled: root.enabled && (Ui.dialog == 0 || root.in-dialog);
+        key-pressed(e) => {
+            if e.text == Key.Return || e.text == Key.Space {
+                if !e.repeat { root.clicked(); }
+                return accept;
+            }
+            if e.text == Key.Escape && root.in-dialog {
+                Ui.dialog = 0;
+                return accept;
+            }
+            return reject;
+        }
+    }
+    if keys.has-focus: Rectangle {
+        border-radius: 6px;
+        border-color: Theme.text;
+        border-width: 2px;
+    }
+}

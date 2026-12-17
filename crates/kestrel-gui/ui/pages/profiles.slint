@@ -1,0 +1,174 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import { Theme } from "../theme.slint";
+import { Kestrel, Ui } from "../state.slint";
+import { GlassPanel, Caption } from "../components/glass-panel.slint";
+import { NeonButton } from "../components/neon-button.slint";
+import { Dropdown } from "../components/dropdown.slint";
+import { Swatch } from "../components/keyboard-view.slint";
+
+component RuleRow {
+    in property <string> text;
+    HorizontalLayout {
+        spacing: 16px;
+        Text {
+            width: 160px;
+            text: root.text;
+            vertical-alignment: center;
+            font-size: 15px;
+            color: Theme.text;
+        }
+        @children
+    }
+}
+
+export component ProfilesPage {
+    property <int> columns: max(1, floor((self.width + 16px) / 316px));
+    property <length> card-width: (self.width - (root.columns - 1) * 16px) / root.columns;
+    property <length> card-height: 168px;
+
+    VerticalLayout {
+        spacing: 20px;
+        if Kestrel.config-error != "": Rectangle {
+            min-height: 52px;
+            border-radius: 10px;
+            background: #2a0e15;
+            border-width: 1px;
+            border-color: Theme.error;
+            accessible-role: text;
+            accessible-label: @tr("Configuration error");
+            accessible-value: Kestrel.config-error;
+            HorizontalLayout {
+                padding: 14px;
+                Text {
+                    text: @tr("The configuration file has an error and is not used: {}", Kestrel.config-error);
+                    wrap: word-wrap;
+                    font-size: 14px;
+                    color: Theme.text;
+                }
+            }
+        }
+        HorizontalLayout {
+            height: 42px;
+            Caption {
+                horizontal-stretch: 1;
+                text: @tr("PROFILES");
+                vertical-alignment: center;
+            }
+            NeonButton {
+                text: @tr("Save current as…");
+                clicked => {
+                    Ui.dialog = 2;
+                }
+            }
+        }
+        Rectangle {
+            height: ceil(Kestrel.profiles.length / root.columns) * (root.card-height + 16px);
+            for p[i] in Kestrel.profiles: GlassPanel {
+                x: Math.mod(i, root.columns) * (root.card-width + 16px);
+                y: floor(i / root.columns) * (root.card-height + 16px);
+                width: root.card-width;
+                height: root.card-height;
+                glow: p.active;
+                accessible-role: groupbox;
+                accessible-label: p.name;
+                VerticalLayout {
+                    padding: 18px;
+                    spacing: 8px;
+                    Text {
+                        text: p.name.to-uppercase();
+                        font-family: Theme.heading;
+                        font-weight: 700;
+                        font-size: 22px;
+                        letter-spacing: 1.5px;
+                        color: Theme.text;
+                        overflow: elide;
+                    }
+                    Text {
+                        text: p.summary;
+                        font-family: Theme.mono;
+                        font-size: 13px;
+                        color: Theme.text-2;
+                        overflow: elide;
+                    }
+                    HorizontalLayout {
+                        alignment: start;
+                        spacing: 8px;
+                        for z in p.zones: Swatch {
+                            width: 34px;
+                            height: 16px;
+                            zone: z;
+                        }
+                    }
+                    HorizontalLayout {
+                        alignment: end;
+                        spacing: 10px;
+                        NeonButton {
+                            text: @tr("Apply");
+                            accessible-label: @tr("Apply {}", p.name);
+                            clicked => {
+                                Kestrel.apply-profile(p.name);
+                            }
+                        }
+                        NeonButton {
+                            text: @tr("Delete");
+                            danger: true;
+                            accessible-label: @tr("Delete {}", p.name);
+                            enabled: !p.in-use;
+                            tooltip: p.in-use ? @tr("In use by the start-up profile or a rule") : "";
+                            clicked => {
+                                Kestrel.delete-profile(p.name);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        GlassPanel {
+            VerticalLayout {
+                padding: 20px;
+                spacing: 12px;
+                Caption {
+                    text: @tr("RULES");
+                }
+                RuleRow {
+                    text: @tr("When charging");
+                    Dropdown {
+                        label: @tr("When charging");
+                        labels: Kestrel.rule-choices;
+                        empty-text: @tr("None");
+                        current: Kestrel.rule-on-ac;
+                        selected(i) => {
+                            Kestrel.rule-on-ac = i;
+                            Kestrel.set-rule("on_ac", Kestrel.rule-choices[i]);
+                        }
+                    }
+                }
+                RuleRow {
+                    text: @tr("On battery");
+                    Dropdown {
+                        label: @tr("On battery");
+                        labels: Kestrel.rule-choices;
+                        empty-text: @tr("None");
+                        current: Kestrel.rule-on-battery;
+                        selected(i) => {
+                            Kestrel.rule-on-battery = i;
+                            Kestrel.set-rule("on_battery", Kestrel.rule-choices[i]);
+                        }
+                    }
+                }
+                RuleRow {
+                    text: @tr("Start-up profile");
+                    Dropdown {
+                        label: @tr("Start-up profile");
+                        labels: Kestrel.profile-names;
+                        current: Kestrel.rule-active;
+                        selected(i) => {
+                            Kestrel.rule-active = i;
+                            Kestrel.set-rule("active", Kestrel.profile-names[i]);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

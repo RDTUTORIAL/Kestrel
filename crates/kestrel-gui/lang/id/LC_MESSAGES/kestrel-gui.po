@@ -1,0 +1,330 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+msgid ""
+msgstr ""
+"Project-Id-Version: kestrel-gui 0.1.0\n"
+"PO-Revision-Date: 2026-12-17 00:00+0800\n"
+"Last-Translator: Kestrel contributors\n"
+"Language-Team: Indonesian\n"
+"Language: id\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=1; plural=0;\n"
+
+msgid "Performance"
+msgstr "Kinerja"
+
+msgid "Keyboard"
+msgstr "Papan ketik"
+
+msgid "Logo"
+msgstr "Logo"
+
+msgid "Battery"
+msgstr "Baterai"
+
+msgid "Profiles"
+msgstr "Profil"
+
+msgid "AC"
+msgstr "AC"
+
+msgid "limit {}%"
+msgstr "batas {}%"
+
+msgid "Profile"
+msgstr "Profil"
+
+msgid "Profile:"
+msgstr "Profil:"
+
+msgid "modified"
+msgstr "diubah"
+
+msgid "Save"
+msgstr "Simpan"
+
+msgid "Cancel"
+msgstr "Batal"
+
+msgid "Eco"
+msgstr "Hemat"
+
+msgid "Quiet"
+msgstr "Senyap"
+
+msgid "Balanced"
+msgstr "Seimbang"
+
+msgid "Turbo"
+msgstr "Turbo"
+
+msgid "Auto"
+msgstr "Otomatis"
+
+msgid "Manual"
+msgstr "Manual"
+
+msgid "Max"
+msgstr "Maks."
+
+msgid "CPU fan"
+msgstr "Kipas CPU"
+
+msgid "GPU fan"
+msgstr "Kipas GPU"
+
+msgid "{} speed"
+msgstr "Kecepatan {}"
+
+msgid "CPU"
+msgstr "CPU"
+
+msgid "GPU"
+msgstr "GPU"
+
+msgid "CPU load"
+msgstr "Beban CPU"
+
+msgid "Mode key skips Eco while charging"
+msgstr "Tombol mode melewati mode Hemat saat mengisi daya"
+
+msgid "Zone {}"
+msgstr "Zona {}"
+
+msgid "ZONE {} COLOUR"
+msgstr "WARNA ZONA {}"
+
+msgid "EFFECT COLOUR"
+msgstr "WARNA EFEK"
+
+msgid "Effect colour"
+msgstr "Warna efek"
+
+msgid "{} preset {}"
+msgstr "{}, pilihan {}"
+
+msgid "Apply to all zones"
+msgstr "Terapkan ke semua zona"
+
+msgid "LIGHTING"
+msgstr "PENCAHAYAAN"
+
+msgid "Brightness"
+msgstr "Kecerahan"
+
+msgid "Keyboard brightness"
+msgstr "Kecerahan papan ketik"
+
+msgid "Effect"
+msgstr "Efek"
+
+msgid "Keyboard effect"
+msgstr "Efek papan ketik"
+
+msgid "Static"
+msgstr "Statis"
+
+msgid "Breathing"
+msgstr "Berdenyut"
+
+msgid "Neon"
+msgstr "Neon"
+
+msgid "Wave"
+msgstr "Gelombang"
+
+msgid "Shifting"
+msgstr "Bergeser"
+
+msgid "Zoom"
+msgstr "Zum"
+
+msgid "Meteor"
+msgstr "Meteor"
+
+msgid "Twinkling"
+msgstr "Berkelip"
+
+msgid "Speed"
+msgstr "Kecepatan"
+
+msgid "Effect speed"
+msgstr "Kecepatan efek"
+
+msgid "Direction"
+msgstr "Arah"
+
+msgid "Right"
+msgstr "Kanan"
+
+msgid "Left"
+msgstr "Kiri"
+
+msgid "Up"
+msgstr "Atas"
+
+msgid "Down"
+msgstr "Bawah"
+
+msgid "Turn off after 30 s idle"
+msgstr "Mati setelah 30 dtk tanpa aktivitas"
+
+msgid "Logo off"
+msgstr "Logo mati"
+
+msgid "Logo preview"
+msgstr "Pratinjau logo"
+
+msgid "OFF"
+msgstr "MATI"
+
+msgid "COLOUR"
+msgstr "WARNA"
+
+msgid "Logo colour"
+msgstr "Warna logo"
+
+msgid "BRIGHTNESS"
+msgstr "KECERAHAN"
+
+msgid "Logo brightness"
+msgstr "Kecerahan logo"
+
+msgid "EFFECT"
+msgstr "EFEK"
+
+msgid "Logo effect"
+msgstr "Efek logo"
+
+msgid "SPEED"
+msgstr "KECEPATAN"
+
+msgid "Logo speed"
+msgstr "Kecepatan efek logo"
+
+msgid "Battery level"
+msgstr "Sisa daya baterai"
+
+msgid "Charging"
+msgstr "Mengisi daya"
+
+msgid "Discharging"
+msgstr "Daya berkurang"
+
+msgid "Full"
+msgstr "Penuh"
+
+msgid "Not charging"
+msgstr "Tidak mengisi daya"
+
+msgid "Unknown"
+msgstr "Tidak diketahui"
+
+msgid "Charger connected"
+msgstr "Pengisi daya terhubung"
+
+msgid "On battery"
+msgstr "Menggunakan baterai"
+
+msgid "CHARGE LIMIT"
+msgstr "BATAS PENGISIAN"
+
+msgid "Longer battery life"
+msgstr "Baterai lebih awet"
+
+msgid "Full charge"
+msgstr "Isi penuh"
+
+msgid "USB CHARGING WHILE OFF"
+msgstr "PENGISIAN USB SAAT LAPTOP MATI"
+
+msgid "Keep the USB port powered until the battery falls to:"
+msgstr "Port USB tetap aktif hingga sisa daya baterai mencapai"
+
+msgid "USB charging"
+msgstr "Pengisian daya USB"
+
+msgid "CALIBRATION"
+msgstr "KALIBRASI"
+
+msgid "Runs a full discharge and charge to re-measure the battery. Kestrel cannot tell whether a cycle is running."
+msgstr "Baterai dikosongkan lalu diisi penuh untuk mengukur ulang kapasitasnya. Kestrel tidak dapat mendeteksi apakah kalibrasi sedang berlangsung."
+
+msgid "Calibrate battery"
+msgstr "Kalibrasi baterai"
+
+msgid "Keep the charger connected for the whole cycle. The battery is discharged and then fully charged, which takes several hours. You can stop it at any time."
+msgstr "Biarkan pengisi daya terhubung selama kalibrasi. Baterai akan dikosongkan lalu diisi penuh. Proses ini memakan waktu beberapa jam dan dapat Anda hentikan kapan saja."
+
+msgid "Start"
+msgstr "Mulai"
+
+msgid "Stop"
+msgstr "Hentikan"
+
+msgid "Configuration error"
+msgstr "Kesalahan konfigurasi"
+
+msgid "The configuration file has an error and is not used: {}"
+msgstr "Berkas konfigurasi tidak digunakan karena ada kesalahan: {}"
+
+msgid "PROFILES"
+msgstr "PROFIL"
+
+msgid "Save current as…"
+msgstr "Simpan sebagai…"
+
+msgid "Save profile"
+msgstr "Simpan profil"
+
+msgid "Saves the current settings as a new profile, or replaces a profile with the same name."
+msgstr "Pengaturan saat ini akan disimpan sebagai profil baru atau menggantikan profil dengan nama yang sama."
+
+msgid "Profile name"
+msgstr "Nama profil"
+
+msgid "Apply"
+msgstr "Terapkan"
+
+msgid "Apply {}"
+msgstr "Terapkan {}"
+
+msgid "Delete"
+msgstr "Hapus"
+
+msgid "Delete {}"
+msgstr "Hapus {}"
+
+msgid "In use by the start-up profile or a rule"
+msgstr "Digunakan sebagai profil awal atau oleh suatu aturan"
+
+msgid "RULES"
+msgstr "ATURAN"
+
+msgid "When charging"
+msgstr "Saat mengisi daya"
+
+msgid "Start-up profile"
+msgstr "Profil awal"
+
+msgid "None"
+msgstr "Tidak ada"
+
+msgid "kestreld is not running"
+msgstr "kestreld tidak berjalan"
+
+msgid "Kestrel needs its background service. Check it with:"
+msgstr "Kestrel memerlukan layanan latar belakang. Periksa statusnya dengan perintah berikut."
+
+msgid "Retry"
+msgstr "Coba lagi"
+
+msgid "Retrying every 3 seconds"
+msgstr "Mencoba lagi setiap 3 detik"
+
+msgid "Could not set {}: {}"
+msgstr "Gagal mengatur {}: {}"
+
+msgid "Not allowed: this session cannot change settings"
+msgstr "Sesi ini tidak memiliki izin untuk mengubah pengaturan"
