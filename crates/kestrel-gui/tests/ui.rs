@@ -380,6 +380,27 @@ fn controls_and_daemon_stay_in_sync() {
         wait_for("reloaded studio profile", || checked(&app, "Quiet")).await;
         click(&app, "Turbo").await;
         wait_for("write after reconnect", || sys.get(MODE) == "performance").await;
+        // A limited daemon must narrow an already open full-feature window.
+        drop(_restarted);
+        wait_for("disconnected before changing model", || !app.global::<Kestrel>().get_connected()).await;
+        sys.set("sys/class/dmi/id/product_name", "Predator PH315-52");
+        for (path, value) in [
+            ("etc/kestrel/hardware-access", "PH315-52 rgb+mode"),
+            ("sys/module/kestrel_wmi/parameters/legacy_rgb", "PH315-52"),
+            ("sys/class/platform-profile/platform-profile-0/name", "acer-wmi"),
+        ] {
+            let path = sys.root().join(path);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, value).unwrap();
+        }
+        let _limited = start_daemon(&sys, &address);
+        click(&app, "Retry").await;
+        wait_for("limited mode controls", || checked(&app, "Kernel performance")).await;
+        let k = app.global::<Kestrel>();
+        assert!(k.get_limited() && k.get_has_kbd_effect());
+        assert!(!k.get_has_fan_cpu() && !k.get_has_logo_effect() && !k.get_has_charge_limit());
+        click(&app, "Balanced").await;
+        wait_for("explicit limited mode", || sys.get(MODE) == "balanced").await;
         slint::quit_event_loop().unwrap();
     })
     .unwrap();
