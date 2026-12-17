@@ -2,6 +2,7 @@
 //! Kestrel's settings model: keys and values, how they map to sysfs, profile
 //! application, the configuration file and the mode-key rule.
 
+pub mod hwmap;
 pub mod keys;
 pub mod value;
 
