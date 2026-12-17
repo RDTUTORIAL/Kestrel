@@ -50,32 +50,39 @@ async fn main() -> ExitCode {
 
 async fn run(args: Args) -> Result<(), Box<dyn std::error::Error>> {
     let hw = args.sysfs_root.map(Hw::new).unwrap_or_else(Hw::system);
+    if !hw.approved() {
+        return Err("Unrecognized model or missing Kestrel installation approval".into());
+    }
+    let full = hw.full_access();
     let daemon = Arc::new(Daemon::new(hw, args.config, args.state));
     daemon.startup();
 
     let ctx = Arc::new(Ctx { daemon: daemon.clone(), skip_auth: args.session });
     let builder = if args.session { connection::Builder::session()? } else { connection::Builder::system()? };
-    let conn = builder
-        .serve_at(dbus::PATH, KestrelIface { ctx: ctx.clone() })?
-        .serve_at(NAMES[0].1, UPowerProfiles { ctx: ctx.clone() })?
-        .serve_at(NAMES[1].1, HadessProfiles { ctx: ctx.clone() })?
-        .name(dbus::NAME)?
-        .build()
-        .await?;
-    for (name, _) in NAMES {
-        if let Err(e) = conn.request_name(name).await {
-            warn!("could not own {name} (is power-profiles-daemon still running?): {e}");
+    let mut builder = builder.serve_at(dbus::PATH, KestrelIface { ctx: ctx.clone() })?;
+    if full {
+        builder = builder
+            .serve_at(NAMES[0].1, UPowerProfiles { ctx: ctx.clone() })?
+            .serve_at(NAMES[1].1, HadessProfiles { ctx: ctx.clone() })?;
+    }
+    let conn = builder.name(dbus::NAME)?.build().await?;
+    if full {
+        for (name, _) in NAMES {
+            if let Err(e) = conn.request_name(name).await {
+                warn!("could not own {name} (is power-profiles-daemon still running?): {e}");
+            }
         }
     }
     info!("ready");
 
-    watch::spawn_mode_watcher(daemon.clone(), conn.clone());
-    watch::spawn_ac_watcher(daemon.clone(), conn.clone());
-    watch::spawn_owner_watcher(daemon.clone(), conn.clone());
-    if !args.session {
-        watch::spawn_resume_watcher(daemon.clone(), conn.clone());
+    if full {
+        watch::spawn_mode_watcher(daemon.clone(), conn.clone());
+        watch::spawn_ac_watcher(daemon.clone(), conn.clone());
+        watch::spawn_owner_watcher(daemon.clone(), conn.clone());
+        if !args.session {
+            watch::spawn_resume_watcher(daemon.clone(), conn.clone());
+        }
     }
-
     let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
     tokio::select! {
         _ = term.recv() => {}

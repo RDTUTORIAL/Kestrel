@@ -4,6 +4,8 @@
 //! Every path is relative to a root directory, so tests can point the same
 //! code at a fake tree instead of `/`.
 
+mod access;
+use access::Access;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -22,11 +24,13 @@ const CPUS: &str = "sys/devices/system/cpu";
 #[derive(Clone, Debug)]
 pub struct Hw {
     root: PathBuf,
+    access: Access,
 }
 
 impl Hw {
     pub fn new(root: impl Into<PathBuf>) -> Self {
-        Self { root: root.into() }
+        let root = root.into();
+        Self { access: Access::detect(&root), root }
     }
 
     /// The real machine.

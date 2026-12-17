@@ -125,6 +125,12 @@ impl Daemon {
         g.on_ac = self.hw.on_ac().unwrap_or(true);
         g.last_mode = self.read_mode();
 
+        if !self.hw.full_access() {
+            if let Some(name) = g.config.active.clone() {
+                let _ = self.apply_locked(&mut g, &name, false);
+            }
+            return;
+        }
         let battery = g.config.battery_settings();
         log_report("battery", &apply::apply(&self.hw, &battery));
 
@@ -234,12 +240,15 @@ impl Daemon {
     }
 
     fn apply_locked(&self, g: &mut Inner, name: &str, make_active: bool) -> Result<Report> {
-        let profile = g
+        let mut profile = g
             .config
             .profiles
             .get(name)
             .cloned()
             .ok_or_else(|| Error::NotFound(format!("no profile named `{name}`")))?;
+        if !self.hw.full_access() && !make_active {
+            profile.retain(|key, _| key.starts_with("kbd."));
+        }
         let report = self.write_locked(g, profile);
         log_report(&format!("profile {name}"), &report);
         g.active_profile = name.to_string();
@@ -277,6 +286,15 @@ impl Daemon {
         expected: Option<(String, Option<Mode>)>,
     ) -> Result<Report> {
         let valid = keys::validate_settings(settings, None).map_err(Error::InvalidValue)?;
+        if !self.hw.full_access() {
+            for (key, value) in &valid {
+                if !hwmap::supported(&self.hw, key)
+                    || (key == "mode" && !matches!(value.as_str(), Some("balanced" | "turbo")))
+                {
+                    return Err(Error::InvalidValue(format!("unsupported on this model: {key}")));
+                }
+            }
+        }
         let mut g = self.lock();
         let performance = valid.contains_key("mode") || FAN_KEYS.iter().any(|k| valid.contains_key(*k));
         if let Some((profile, mode)) = expected {
@@ -343,7 +361,11 @@ impl Daemon {
     }
 
     pub fn capabilities(&self) -> Vec<String> {
-        hwmap::capabilities(&self.hw).into_iter().map(String::from).collect()
+        let mut caps: Vec<_> = hwmap::capabilities(&self.hw).into_iter().map(String::from).collect();
+        if !self.hw.full_access() {
+            caps.push("limited".into());
+        }
+        caps
     }
 
     pub fn mode(&self) -> Option<Mode> {
@@ -462,6 +484,9 @@ impl Daemon {
         active: Option<String>,
     ) -> Result<()> {
         let mut g = self.lock();
+        if !self.hw.full_access() {
+            return Err(Error::InvalidValue("power rules unavailable on limited models".into()));
+        }
         let mut c = g.config.clone();
         if let Some(v) = on_ac {
             c.rules.on_ac = v;
@@ -509,6 +534,9 @@ impl Daemon {
 
     /// Called by the AC watcher. Returns true if the state changed.
     pub fn ac_changed(&self, on_ac: bool) -> bool {
+        if !self.hw.full_access() {
+            return false;
+        }
         let mut g = self.lock();
         if g.on_ac == on_ac {
             return false;
@@ -584,6 +612,9 @@ impl Daemon {
 
     /// After resume: the driver restores lighting; restore mode, EPP and fans.
     pub fn resumed(&self) {
+        if !self.hw.full_access() {
+            return;
+        }
         let mut g = self.lock();
         let s: Settings = std::iter::once("mode")
             .chain(FAN_KEYS)

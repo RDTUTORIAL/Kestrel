@@ -14,6 +14,8 @@ pub struct FakeSysfs {
 }
 
 const FILES: &[(&str, &str)] = &[
+    ("sys/class/dmi/id/sys_vendor", "Acer"),
+    ("sys/class/dmi/id/product_name", "Predator PHN16-72"),
     ("sys/firmware/acpi/platform_profile", "balanced"),
     (
         "sys/firmware/acpi/platform_profile_choices",

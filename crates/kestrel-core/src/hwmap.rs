@@ -82,6 +82,21 @@ fn active_choice(s: &str) -> &str {
 
 /// The file a key is read from, if the hardware has it.
 fn file(hw: &Hw, t: &Target) -> Option<String> {
+    if !hw.full_access() {
+        let allowed = match t {
+            Target::Mode => hw.allows_mode(),
+            Target::LedBrightness(l) | Target::LedColor(l) if l.starts_with("kestrel::kbd_") => {
+                hw.allows_rgb()
+            }
+            Target::Number("kbd_speed")
+            | Target::Choice("kbd_effect" | "kbd_direction")
+            | Target::Color("kbd_effect_color") => hw.allows_rgb(),
+            _ => false,
+        };
+        if !allowed {
+            return None;
+        }
+    }
     let f = match t {
         Target::Mode => PLATFORM_PROFILE.to_string(),
         Target::Fan(n) => return fan_paths(hw, *n).map(|(pwm, _)| pwm),
@@ -141,6 +156,9 @@ pub fn write(hw: &Hw, key: &str, value: &Value) -> Result<(), WriteError> {
     match t {
         Target::Mode => {
             let mode = value.as_str().and_then(Mode::from_name).ok_or(WriteError::Unsupported)?;
+            if !hw.full_access() && !matches!(mode, Mode::Balanced | Mode::Turbo) {
+                return Err(WriteError::Unsupported);
+            }
             let choices = hw.read(PLATFORM_PROFILE_CHOICES).unwrap_or_default();
             if !choices.split_whitespace().any(|c| c == mode.platform()) {
                 return Err(WriteError::Unsupported);
@@ -173,6 +191,9 @@ pub fn write(hw: &Hw, key: &str, value: &Value) -> Result<(), WriteError> {
 /// Writes the CPU energy preference that goes with a mode. Returns `None`
 /// if the CPU has no such control.
 pub fn write_epp(hw: &Hw, mode: Mode) -> Option<Result<(), WriteError>> {
+    if !hw.full_access() {
+        return None;
+    }
     let files = hw.epp_files();
     if files.is_empty() {
         return None;
@@ -192,7 +213,7 @@ pub fn write_epp(hw: &Hw, mode: Mode) -> Option<Result<(), WriteError>> {
 
 pub fn calibrate(hw: &Hw, start: bool) -> Result<(), WriteError> {
     let f = dev("battery_calibration");
-    if !hw.exists(&f) {
+    if !hw.full_access() || !hw.exists(&f) {
         return Err(WriteError::Unsupported);
     }
     hw.write(&f, if start { "1" } else { "0" }).map_err(io)
@@ -201,6 +222,9 @@ pub fn calibrate(hw: &Hw, start: bool) -> Result<(), WriteError> {
 /// Fan speeds in RPM, keyed `fan.cpu.rpm` / `fan.gpu.rpm`.
 pub fn fan_rpms(hw: &Hw) -> Settings {
     let mut out = Settings::new();
+    if !hw.full_access() {
+        return out;
+    }
     if let Some(dir) = hw.hwmon("acer") {
         for (n, name) in [(1, "fan.cpu.rpm"), (2, "fan.gpu.rpm")] {
             if let Some(rpm) = hw.read(&format!("{dir}/fan{n}_input")).ok().and_then(|v| v.parse().ok()) {

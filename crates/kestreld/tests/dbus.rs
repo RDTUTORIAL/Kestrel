@@ -347,3 +347,53 @@ async fn holds_end_with_their_owner() {
     conn2.close().await.unwrap();
     h.wait_for(PROFILE, "balanced", 5).await;
 }
+
+#[tokio::test]
+async fn limited_model_enforces_scope_and_leaves_desktop_power_alone() {
+    let mut h = Harness::start(None).await;
+    h.daemon = None;
+    let root = h.sys.root();
+    for (path, val) in [
+        ("sys/class/dmi/id/sys_vendor", "Acer"),
+        ("sys/class/dmi/id/product_name", "Predator PH315-52"),
+        ("sys/class/platform-profile/platform-profile-0/name", "acer-wmi"),
+        ("etc/kestrel/hardware-access", "PH315-52 rgb+mode"),
+        ("sys/module/kestrel_wmi/parameters/legacy_rgb", "PH315-52"),
+    ] {
+        let path = root.join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, val).unwrap();
+    }
+    std::fs::write(h.config_path(), "active = \"old\"\n[profiles.old]\nmode = \"turbo\"\n\"fan.cpu\" = \"max\"\n\"logo.brightness\" = 25\n").unwrap();
+    h.restart().await;
+    let profile = "sys/firmware/acpi/platform_profile";
+    assert_eq!(h.sys.get(profile), "balanced");
+    let bus = zbus::fdo::DBusProxy::new(&h.conn).await.unwrap();
+    for name in ["org.freedesktop.UPower.PowerProfiles", "net.hadess.PowerProfiles"] {
+        assert!(!bus.name_has_owner(name.try_into().unwrap()).await.unwrap());
+    }
+    for setting in
+        ["fan.cpu=max", "logo.brightness=10", "battery.charge_limit=80", "kbd.timeout=30", "mode=performance"]
+    {
+        assert_ne!(h.ctl(&["set", setting]).await.0, 0, "{setting}");
+    }
+    assert_eq!(h.ctl(&["set", "kbd.brightness=55"]).await.0, 0);
+    assert_eq!(h.sys.get("sys/class/leds/kestrel::kbd_backlight/brightness"), "55");
+    assert_eq!(h.ctl(&["set", "mode=turbo"]).await.0, 0);
+    assert_eq!(h.sys.get(profile), "performance");
+    assert_eq!(
+        h.sys.get("sys/devices/system/cpu/cpu0/cpufreq/energy_performance_preference"),
+        "balance_performance"
+    );
+    h.sys.set(profile, "balanced");
+    h.restart().await;
+    assert_eq!(h.sys.get(profile), "balanced");
+    assert_ne!(h.ctl(&["profile", "apply", "old"]).await.0, 0);
+    assert_eq!(h.sys.get(profile), "performance");
+    assert_eq!(h.sys.get("sys/class/hwmon/hwmon4/pwm1_enable"), "2");
+    assert_eq!(h.sys.get("sys/class/leds/kestrel::logo/brightness"), "100");
+    h.sys.set("sys/class/platform-profile/platform-profile-0/name", "other");
+    assert_ne!(h.ctl(&["set", "mode=balanced"]).await.0, 0);
+    h.sys.set("etc/kestrel/hardware-access", "PH315-52 mode");
+    assert_ne!(h.ctl(&["set", "kbd.brightness=22"]).await.0, 0);
+}
