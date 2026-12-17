@@ -46,3 +46,48 @@ for pair in arch:pacman debian:apt ubuntu:apt fedora:dnf unknown:DKMS; do
     [[ $hint == *"${pair#*:}"* ]]
 done
 echo 'Hardware gates and distribution hints passed'
+./install.sh --list | grep -F 'Acer Predator PHN16-72'
+if ./install.sh --force >"$tmp/out" 2>&1; then exit 1; fi
+grep -q Usage "$tmp/out"
+if ./install.sh --check extra >"$tmp/out" 2>&1; then exit 1; fi
+echo 'Installer arguments passed'
+
+mkdir -p "$sys/module/facer"
+expect 1 'facer'
+rmdir "$sys/module/facer"
+echo 'Legacy driver conflict detected'
+
+# Exercise file staging without access to the host service manager.
+source tools/deploy.sh
+mkdir -p "$tmp/pkg/target/release"
+ln -s "$PWD"/{data,crates,LICENSE-GPL-3.0} "$tmp/pkg/"
+touch "$tmp/pkg"/target/release/{kestrel,kestreld,kestrelctl}
+(
+    cd "$tmp/pkg"
+    install_files "$tmp/usr"
+)
+for bin in kestrel kestreld kestrelctl; do [[ -x $tmp/usr/bin/$bin ]]; done
+for path in lib/systemd/system/kestreld.service share/applications/org.kestrel.Kestrel.desktop \
+    share/icons/hicolor/scalable/apps/org.kestrel.Kestrel.svg \
+    share/polkit-1/actions/org.kestrel.policy share/dbus-1/system.d/org.kestrel.Daemon1.conf \
+    share/dbus-1/system-services/org.kestrel.Daemon1.service share/licenses/kestrel-gui/LICENSE-GPL-3.0; do
+    [[ -s $tmp/usr/$path ]]
+done
+echo 'Staged desktop, CLI, service and policy files passed'
+
+# Simulate only the service manager. Never start/stop a real service in tests.
+(
+    systemctl() {
+        echo "$*" >> "$tmp/services"
+        [[ $* != 'restart kestreld.service' || $fail_restart == no ]]
+    }
+    fail_restart=yes
+    if activate_services; then exit 1; fi
+    grep -qx 'start power-profiles-daemon.service' "$tmp/services"
+    if grep -q '^mask ' "$tmp/services"; then exit 1; fi
+    fail_restart=no
+    activate_services
+    grep -qx 'enable kestreld.service' "$tmp/services"
+    grep -qx 'mask power-profiles-daemon.service' "$tmp/services"
+)
+echo 'Power service takeover and restart failure recovery passed'

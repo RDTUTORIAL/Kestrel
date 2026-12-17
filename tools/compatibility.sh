@@ -19,6 +19,10 @@ check_hardware() {
     else
         echo '  [tested model]'
     fi
+    if [[ -d $sys/module/facer ]]; then
+        echo 'Conflicting legacy driver facer is loaded. Restore stock acer_wmi before installing.'
+        failed=1
+    fi
     for kind in GAMING APGE BATT; do
         guid=$(awk -v key="KESTREL_GUID_$kind" '$2 == key {gsub(/"/,"",$3); print $3}' driver/kestrel.h)
         if [[ $guid =~ ^[A-F0-9-]{36}$ ]] && compgen -G "$sys/bus/wmi/devices/$guid-*" >/dev/null; then
@@ -45,6 +49,10 @@ check_hardware() {
         echo 'Fans missing Acer dual fan controls (check acer_wmi and kernel support)'
         failed=1
     fi
+    if [[ -r $sys/firmware/acpi/platform_profile_choices ]]; then
+        printf 'Modes  %s\n' "$(<"$sys/firmware/acpi/platform_profile_choices")"
+    fi
+    if [[ $fans == yes ]]; then echo 'Fans   Acer CPU and GPU controls present'; fi
     (( failed == 0 )) && echo 'Hardware checks passed (runtime features depend on firmware)'
     return "$failed"
 }
@@ -58,15 +66,84 @@ dependencies() {
                 *-zen*) headers=linux-zen-headers ;;
                 *-hardened*) headers=linux-hardened-headers ;;
             esac
-            echo "sudo pacman -S --needed base-devel dkms $headers polkit rustup"
+            echo "sudo pacman -S --needed base-devel dkms $headers polkit"
             ;;
         debian|ubuntu|linuxmint|pop)
-            echo "sudo apt install build-essential dkms linux-headers-$kernel pkg-config pkexec libxkbcommon0 libwayland-client0 libgl1"
+            echo "sudo apt install build-essential dkms openssl linux-headers-$kernel pkg-config polkitd libxkbcommon0 libwayland-client0 libgl1"
             ;;
         fedora)
-            echo "sudo dnf install gcc gcc-c++ make dkms kernel-devel-$kernel pkgconf-pkg-config polkit libxkbcommon wayland-libs libglvnd-glx"
+            echo "sudo dnf install gcc gcc-c++ make dkms openssl kernel-devel-$kernel pkgconf-pkg-config polkit libxkbcommon wayland-libs libglvnd-glx"
             ;;
         *) echo 'Install DKMS, matching headers, C/C++ build tools, pkg-config, polkit and desktop libraries.' ;;
     esac
     echo 'Use matching headers for the running kernel and Rust >= 1.95 with Cargo.'
 }
+
+check_system() {
+    local kernel distro cmd release unit failed=0
+    kernel=$(uname -r)
+    distro=$(sed -n 's/^ID=//p' /etc/os-release 2>/dev/null | tr -d '"\047' || true)
+    printf 'Linux %s  %s  %s\n' "$kernel" "$(uname -m)" "${distro:-unknown}"
+    if [[ ! -d /run/systemd/system || ! -S /run/dbus/system_bus_socket ]]; then
+        echo 'Missing running systemd or system D-Bus'
+        failed=1
+    fi
+    for cmd in dkms modprobe gcc g++ make pkg-config systemctl pkcheck sudo; do
+        if ! command -v "$cmd" >/dev/null; then
+            echo "Missing $cmd"
+            failed=1
+        fi
+    done
+    if [[ ! -r /lib/modules/$kernel/build/Makefile ]]; then
+        echo 'Missing matching kernel headers'
+        failed=1
+    fi
+    if (( EUID != 0 )); then
+        for cmd in rustc cargo; do
+            release=$("$cmd" --version 2>/dev/null || true)
+            if [[ ! $release =~ ^[a-z]+\ ([0-9]+)\.([0-9]+)\. ]] ||
+                (( BASH_REMATCH[1] < 1 || (BASH_REMATCH[1] == 1 && BASH_REMATCH[2] < 95) )); then
+                echo "Missing $cmd >= 1.95"
+                failed=1
+            fi
+        done
+    fi
+    for unit in tuned tuned-ppd tlp; do
+        if systemctl is-active --quiet "$unit.service" 2>/dev/null; then
+            echo "Conflicting service $unit is active. Resolve power management first."
+            failed=1
+        fi
+    done
+    if grep -Eq '\[(integrity|confidentiality)\]' /sys/kernel/security/lockdown 2>/dev/null ||
+        grep -q '^Y' /sys/module/module/parameters/sig_enforce 2>/dev/null; then
+        echo 'Module signing enforced. Verify DKMS key enrollment before continuing.'
+        if ! command -v openssl >/dev/null; then
+            echo "Missing openssl for DKMS key generation"
+            failed=1
+        fi
+    fi
+    if (( failed )); then
+        dependencies "$distro" "$kernel"
+    fi
+    return "$failed"
+}
+
+preflight() {
+    local file failed=0
+    for file in "${driver_files[@]}"; do
+        if [[ ! -f $file || ! -r $file ]]; then
+            echo "Missing driver source $file"
+            failed=1
+        fi
+    done
+    check_hardware /sys || failed=1
+    check_system || failed=1
+    if (( failed )); then
+        echo 'BLOCKED. No system changes made. See docs/compatibility.md.'
+        return 1
+    fi
+    echo 'Preflight passed. Build, module loading and firmware features still require verification.'
+}
+
+# Exclude generated *.mod.c files even after a local kernel build.
+driver_files=(driver/{Kbuild,Makefile,dkms.conf,encode.h,kestrel.h,models.h,core.c,wmi.c,encode.c,logo.c,kbd.c,battery.c})
