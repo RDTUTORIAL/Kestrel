@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { ColourPlane } from "colour-plane.slint";
 import { ActionArea } from "action-area.slint";
 import { Kestrel } from "../state.slint";
 import { Theme } from "../theme.slint";
@@ -97,46 +98,61 @@ export component ColorEditor {
                 }
             }
         }
-        NeonSlider {
-            label: root.label + " R";
-            maximum: 255;
-            unit: "";
-            tint: #ff3d5a;
-            enabled: root.enabled;
-            value: root.value.red;
-            changed(v) => {
-                root.changed(rgb(v, root.value.green, root.value.blue), false);
+        HorizontalLayout {
+            spacing: 18px;
+            ColourPlane {
+                horizontal-stretch: 1;
+                value: root.value;
+                enabled: root.enabled;
+                label: root.label;
+                picked(c, done) => { root.changed(c, done); }
             }
-            released(v) => {
-                root.changed(rgb(v, root.value.green, root.value.blue), true);
-            }
-        }
-        NeonSlider {
-            label: root.label + " G";
-            maximum: 255;
-            unit: "";
-            tint: #3dff8a;
-            enabled: root.enabled;
-            value: root.value.green;
-            changed(v) => {
-                root.changed(rgb(root.value.red, v, root.value.blue), false);
-            }
-            released(v) => {
-                root.changed(rgb(root.value.red, v, root.value.blue), true);
-            }
-        }
-        NeonSlider {
-            label: root.label + " B";
-            maximum: 255;
-            unit: "";
-            tint: #3d8aff;
-            enabled: root.enabled;
-            value: root.value.blue;
-            changed(v) => {
-                root.changed(rgb(root.value.red, root.value.green, v), false);
-            }
-            released(v) => {
-                root.changed(rgb(root.value.red, root.value.green, v), true);
+            VerticalLayout {
+                horizontal-stretch: 1;
+                min-width: 141px;
+                spacing: 9px;
+                NeonSlider {
+                    label: root.label + " R";
+                    maximum: 255;
+                    unit: "";
+                    tint: #ff3d5a;
+                    enabled: root.enabled;
+                    value: root.value.red;
+                    changed(v) => {
+                        root.changed(rgb(v, root.value.green, root.value.blue), false);
+                    }
+                    released(v) => {
+                        root.changed(rgb(v, root.value.green, root.value.blue), true);
+                    }
+                }
+                NeonSlider {
+                    label: root.label + " G";
+                    maximum: 255;
+                    unit: "";
+                    tint: #3dff8a;
+                    enabled: root.enabled;
+                    value: root.value.green;
+                    changed(v) => {
+                        root.changed(rgb(root.value.red, v, root.value.blue), false);
+                    }
+                    released(v) => {
+                        root.changed(rgb(root.value.red, v, root.value.blue), true);
+                    }
+                }
+                NeonSlider {
+                    label: root.label + " B";
+                    maximum: 255;
+                    unit: "";
+                    tint: #3d8aff;
+                    enabled: root.enabled;
+                    value: root.value.blue;
+                    changed(v) => {
+                        root.changed(rgb(root.value.red, root.value.green, v), false);
+                    }
+                    released(v) => {
+                        root.changed(rgb(root.value.red, root.value.green, v), true);
+                    }
+                }
             }
         }
     }

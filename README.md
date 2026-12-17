@@ -59,7 +59,9 @@ tools/install-gui.sh
 ```
 
 Open **Kestrel** from the application menu or run `kestrel`. The app follows
-the system language. Try `LANGUAGE=id kestrel` for Indonesian. It uses the
+the system language until you choose **ID** (Indonesian) or **EN** (English)
+in the top bar. The choice takes effect immediately and is remembered in
+your user configuration directory. The app uses the
 same system D-Bus and polkit checks as the CLI. Never run the GUI with sudo.
 
 On **Performance**, mode and fan changes take effect immediately. Choose
@@ -70,20 +72,27 @@ temperature. The mode key preference also takes effect immediately.
 **Keyboard**, **Logo** and **Battery** each keep a separate draft as you
 navigate. **Apply** sends changes on the current page. **Cancel** restores
 its last reading. Battery thresholds persist separately. Calibration requires
-its own confirmation and starts independently of Apply.
+its own confirmation and starts independently of Apply. The Battery page
+reads the calibration flag from the driver. Keep the charger connected.
+The percentage indicates charge level. The driver provides no cycle progress
+or reason for a cycle ending.
 
 Choose **Static** to edit the four keyboard zones individually or copy one
 colour to all zones. Aurora, Sunset and Ocean fill all four zones at once.
-Hatching indicates unknown colours. Pick a swatch, use
-the RGB sliders or enter a hex value such as `#00e5ff`. Choose **Wave** for
-direction controls. The other effects use firmware-defined motion. Logo
+Hatching indicates unknown colours. Pick a hue on the spectrum, then drag
+in the colour field to set saturation and brightness. Swatches, RGB sliders
+and hex input (such as `#00e5ff`) are also available. **Wave** offers Right
+and Left on this keyboard. The other effects use firmware-defined motion. Logo
 supports Static, Breathing and Neon. **Copy keyboard effect** copies a
 Breathing or Neon preview once, scaling the speed to the logo’s range.
 Apply each page separately. Animated previews approximate the
 effects locally. Pausing a preview leaves the hardware running.
 
-Use **Save profile** to keep the applied settings. Apply or cancel lighting
-drafts before saving or switching profiles. Use the matching daemon build
+Use **Profiles → New profile** to name a snapshot of the applied mode,
+both fans, keyboard (including known zone colours) and logo. **Save profile**
+updates the active profile. Applying a profile restores its settings together.
+Battery controls stay global. Apply or cancel lighting drafts before saving or
+switching profiles. Use the matching daemon build
 for enforcement outside the GUI, including the mode key, command line and
 resume. Older Quiet and Eco profiles load with automatic cooling.
 

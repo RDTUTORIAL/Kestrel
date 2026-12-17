@@ -89,7 +89,6 @@ export component KeyboardPage {
     property <bool> paused;
     property <bool> zones: Kestrel.has-kbd-zones && Kestrel.kbd-effect == 0;
     property <bool> dynamic: Kestrel.kbd-effect != 0;
-    property <[string]> effects: [@tr("Static"), @tr("Breathing"), @tr("Neon"), @tr("Wave"), @tr("Shifting"), @tr("Zoom"), @tr("Meteor"), @tr("Twinkling")];
     property <string> color-key: root.zones ? "kbd.zone" + (root.target + 1) : "kbd.color";
     property <color> selected-color: root.zones ? Kestrel.zones[root.target].color : Kestrel.kbd-color;
     property <bool> colorful: root.zones || (Kestrel.has-kbd-color && Kestrel.kbd-uses-color);
@@ -108,9 +107,9 @@ export component KeyboardPage {
                         height: 36px;
                         Heading {
                             horizontal-stretch: 1;
-                            text: root.brightness == 0 ? @tr("Lights off") : root.effects[Kestrel.kbd-effect];
+                            text: root.brightness == 0 ? @tr("Lights off") : Names.keyboard-labels[Kestrel.kbd-effect];
                         }
-                        if root.dynamic && root.brightness > 0: NeonButton {
+                        if root.dynamic && !Kestrel.needs-direction && root.brightness > 0: NeonButton {
                             text: root.paused ? @tr("Resume preview") : @tr("Pause preview");
                             clicked => { root.paused = !root.paused; }
                         }
@@ -143,7 +142,7 @@ export component KeyboardPage {
                     }
                     EffectPicker {
                         vertical-stretch: 1;
-                        labels: root.effects;
+                        labels: Names.keyboard-labels;
                         current: Kestrel.kbd-effect;
                         selected(i) => {
                             root.paused = false;
@@ -260,7 +259,7 @@ export component KeyboardPage {
                     }
                     if Kestrel.kbd-uses-direction && Kestrel.has-kbd-direction: Segmented {
                         label: @tr("Direction");
-                        labels: [@tr("Right"), @tr("Left"), @tr("Up"), @tr("Down")];
+                        labels: [@tr("Right"), @tr("Left")];
                         current: Kestrel.kbd-direction;
                         selected(i) => { Kestrel.set-text("kbd.direction", Names.directions[i]); }
                     }
@@ -270,10 +269,15 @@ export component KeyboardPage {
                         background: @linear-gradient(90deg, #fb637c 0%, #ffc46b 18%, #79e791 36%, #54ddeb 54%, #9b87ff 75%, #f673bd 100%);
                     }
                     Text {
-                        text: Kestrel.kbd-effect == 3 ? @tr("Wave moves across the keyboard using the full colour spectrum.")
+                        text: Kestrel.needs-direction ? @tr("Choose Right or Left to replace the previous direction.")
+                            : Kestrel.kbd-effect == 3 ? @tr("Wave moves across the keyboard using the full colour spectrum.")
                             : @tr("Neon cycles through colours across the whole keyboard. Choose Wave to set a direction.");
                         color: Theme.text-2;
                         wrap: word-wrap;
+                    }
+                    if Kestrel.has-kbd-effect && Kestrel.has-kbd-zones: NeonButton {
+                        text: @tr("Edit static zones");
+                        clicked => { Kestrel.set-text("kbd.effect", "static"); }
                     }
                 }
             }

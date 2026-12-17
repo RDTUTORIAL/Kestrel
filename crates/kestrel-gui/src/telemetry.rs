@@ -24,6 +24,7 @@ pub struct Reading {
     /// Percent busy since the previous reading.
     pub cpu_load: Option<f32>,
     pub battery: Option<Battery>,
+    pub calibration: Option<bool>,
 }
 
 /// The last `HISTORY` values of one series.
@@ -95,6 +96,15 @@ impl Telemetry {
             gpu_temp: self.acer_temp(2),
             cpu_load: self.cpu_load_now(),
             battery: self.battery_now(),
+            calibration: match self
+                .hw
+                .read(&format!("{}/battery_calibration", kestrel_hw::KESTREL_DEV))
+                .as_deref()
+            {
+                Ok("1") => Some(true),
+                Ok("0") => Some(false),
+                _ => None,
+            },
         };
         self.cpu_temp.push(r.cpu_temp);
         self.gpu_temp.push(r.gpu_temp);
@@ -176,6 +186,19 @@ mod tests {
             std::fs::write(path, v).unwrap();
         }
         f
+    }
+
+    #[test]
+    fn calibration_requires_a_valid_driver_reading() {
+        let f = fake();
+        let mut t = Telemetry::new(f.hw());
+        let flag = "sys/devices/platform/kestrel-wmi/battery_calibration";
+        for (raw, expected) in [("0", Some(false)), ("1", Some(true)), ("invalid", None)] {
+            f.set(flag, raw);
+            assert_eq!(t.sample().calibration, expected);
+        }
+        std::fs::remove_file(f.root().join(flag)).unwrap();
+        assert_eq!(t.sample().calibration, None);
     }
 
     #[test]

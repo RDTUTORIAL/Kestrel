@@ -11,6 +11,11 @@ use serde::{Deserialize, Serialize};
 use crate::keys::{Scope, validate, validate_settings};
 use crate::value::{Settings, Value};
 
+/// Shared by the New profile form and the daemon. Older names remain loadable.
+pub fn valid_new_profile_name(name: &str) -> bool {
+    !name.is_empty() && name.trim() == name && !name.chars().any(char::is_control)
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Rules {

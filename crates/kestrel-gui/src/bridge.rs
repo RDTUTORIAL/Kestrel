@@ -48,6 +48,7 @@ pub enum Command {
         settings: Settings,
     },
     ApplyProfile(String),
+    CreateProfile(String),
     SaveProfile(String),
     DeleteProfile(String),
     /// Rule name to new value: a profile name ("" for none) or a boolean.
@@ -363,6 +364,14 @@ async fn command(proxy: &DaemonProxy<'_>, cmd: Command) -> zbus::Result<Failures
             unreachable!("handled by session")
         }
         Command::ApplyProfile(n) => proxy.apply_profile(&n).await.map(failures),
+        Command::CreateProfile(n) => match proxy.create_profile(&n).await {
+            Err(zbus::Error::MethodError(name, _, _))
+                if name.as_str() == "org.freedesktop.DBus.Error.UnknownMethod" =>
+            {
+                Err(zbus::Error::Failure("Update kestreld to create a profile.".into()))
+            }
+            result => none(result),
+        },
         Command::SaveProfile(n) => none(proxy.save_profile(&n).await),
         Command::DeleteProfile(n) => none(proxy.delete_profile(&n).await),
         Command::SetRule(k, v) => {

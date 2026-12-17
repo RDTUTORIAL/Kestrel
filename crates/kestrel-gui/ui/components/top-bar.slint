@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { Kestrel } from "../state.slint";
+import { Segmented } from "segmented.slint";
 import { ActionArea } from "action-area.slint";
 import { Theme } from "../theme.slint";
 import { NeonButton } from "neon-button.slint";
@@ -26,7 +27,21 @@ export component TopBar {
             vertical-alignment: center;
             color: Theme.text;
         }
-        if root.modified: Text {
+        Segmented {
+            width: 94px;
+            label: @tr("Language");
+            labels: ["ID", "EN"];
+            // The translated code also reflects Slint's initial system locale.
+            current: @tr("EN") == "ID" ? 0 : 1;
+            selected(i) => { Kestrel.set-language(i); }
+        }
+        if Kestrel.language-unsaved: Text {
+            text: @tr("Language not saved");
+            vertical-alignment: center;
+            color: Theme.warn;
+            font-size: 12px;
+        }
+        if root.modified && !Kestrel.language-unsaved: Text {
             text: @tr("modified");
             vertical-alignment: center;
             color: Theme.warn;

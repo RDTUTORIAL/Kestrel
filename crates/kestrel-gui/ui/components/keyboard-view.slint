@@ -22,16 +22,8 @@ export component KeyboardView {
     preferred-height: 220px;
 
     cycle := LightCycle {
-        running: !root.paused && root.lit > 0 && Kestrel.kbd-effect != 0;
+        running: !root.paused && !Kestrel.needs-direction && root.lit > 0 && Kestrel.kbd-effect != 0;
         speed: Kestrel.kbd-speed;
-    }
-
-    pure function wave-offset(x: float, y: float) -> float {
-        // Right, left, up, down (Names.directions).
-        if Kestrel.kbd-direction == 0 { return -x; }
-        if Kestrel.kbd-direction == 1 { return x; }
-        if Kestrel.kbd-direction == 2 { return y; }
-        return -y;
     }
 
     pure function meteor(distance: float) -> float {
@@ -86,7 +78,7 @@ export component KeyboardView {
             property <color> light: {
                 if root.static-zones { return root.zones[k.zone].color; }
                 if Kestrel.kbd-effect == 2 { return cycle.rainbow(0); }
-                if Kestrel.kbd-effect == 3 { return cycle.rainbow(root.wave-offset(cx, cy)); }
+                if Kestrel.kbd-effect == 3 { return cycle.rainbow(Kestrel.kbd-direction == 1 ? cx : -cx); }
                 return Kestrel.kbd-color;
             }
             property <float> level: root.lit * root.intensity(cx, cy, i);

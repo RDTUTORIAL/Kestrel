@@ -193,6 +193,18 @@ impl KestrelIface {
         Ok(())
     }
 
+    async fn create_profile(
+        &self,
+        name: String,
+        #[zbus(header)] hdr: Header<'_>,
+        #[zbus(connection)] conn: &Connection,
+    ) -> Result<(), KError> {
+        self.ctx.authorize(conn, &hdr).await?;
+        self.ctx.daemon.create_profile(&name)?;
+        emit_changed(conn).await;
+        Ok(())
+    }
+
     async fn save_profile(
         &self,
         name: String,

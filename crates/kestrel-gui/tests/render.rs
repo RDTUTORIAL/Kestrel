@@ -66,7 +66,7 @@ fn tiled_window_keeps_rightmost_controls_in_reach() {
     k.set_kbd_effect(3);
     k.set_kbd_uses_direction(true);
     k.set_connected(true);
-    for (page, label) in [(0, "Turbo"), (1, "Direction Down"), (3, "100%")] {
+    for (page, label) in [(0, "Turbo"), (1, "Direction Left"), (3, "100%")] {
         app.global::<Ui>().set_page(page);
         let control = ElementHandle::find_by_accessible_label(&app, label).next().unwrap();
         let right = control.absolute_position().x + control.size().width;

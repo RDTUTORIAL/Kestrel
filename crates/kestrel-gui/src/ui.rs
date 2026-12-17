@@ -35,7 +35,18 @@ fn profiles(k: &Kestrel<'_>, s: &Snapshot) {
     let mut cards = Vec::new();
     for (name, values) in &s.profiles {
         names.push(SharedString::from(name.as_str()));
+        let effect = |key: &str, names: &[&str]| {
+            let value = values.get(key).and_then(Value::as_str);
+            names.iter().position(|&n| Some(n) == value).map_or(-1, |i| i as i32)
+        };
+        let brightness = |key: &str| values.get(key).and_then(Value::as_int).unwrap_or(-1) as i32;
         cards.push(ProfileView {
+            keyboard: effect("kbd.effect", KBD_EFFECTS),
+            logo: effect("logo.effect", LOGO_EFFECTS),
+            keyboard_brightness: brightness("kbd.brightness"),
+            logo_brightness: brightness("logo.brightness"),
+            keyboard_color: zone(snapshot::color_of(values.get("kbd.color"))),
+            logo_color: zone(snapshot::color_of(values.get("logo.color"))),
             name: name.as_str().into(),
             summary: snapshot::profile_summary(values).into(),
             zones: ZONES.map(|key| zone(snapshot::color_of(values.get(key)))).into(),
@@ -105,7 +116,9 @@ fn render_drafts(k: &Kestrel<'_>, controls: &Controls) {
     };
     k.set_kbd_brightness(int("kbd.brightness"));
     k.set_kbd_speed(int("kbd.speed"));
-    k.set_kbd_direction(choice("kbd.direction", DIRECTIONS));
+    // Legacy drivers can report vertical values that this keyboard cannot display.
+    let direction = choice("kbd.direction", DIRECTIONS);
+    k.set_kbd_direction(if direction < 2 { direction } else { -1 });
     k.set_kbd_timeout(int("kbd.timeout") == 30);
     k.set_kbd_effect(choice("kbd.effect", KBD_EFFECTS));
     let effect = controls.value("kbd.effect").and_then(Value::as_str).unwrap_or("static");
@@ -138,6 +151,7 @@ fn sample(k: &Kestrel<'_>, sensors: &mut Telemetry) {
     k.set_cpu_temp_path(sensors.cpu_temp.sparkline(20., 105.).into());
     k.set_gpu_temp_path(sensors.gpu_temp.sparkline(20., 105.).into());
     k.set_cpu_load_path(sensors.cpu_load.sparkline(0., 100.).into());
+    k.set_calibration(reading.calibration.map_or(-1, i32::from));
     k.set_battery_percent(reading.battery.as_ref().map_or(-1, |b| b.percent as i32));
     k.set_battery_status(reading.battery.map(|b| b.status).unwrap_or_default().into());
 }
@@ -287,6 +301,15 @@ fn callbacks(app: &App, tx: UnboundedSender<Command>, controls: &Arc<Mutex<Contr
     k.on_set_rule(move |key, name| {
         send(Command::SetRule(key.to_string(), RuleValue::Name(name.to_string())))
     });
+    k.on_name_status(|text, names| {
+        if !kestrel_core::config::valid_new_profile_name(&text) {
+            1
+        } else if names.iter().any(|name| name == text) {
+            2
+        } else {
+            0
+        }
+    });
     let profile_sender = || {
         let weak = app.as_weak();
         let send = sender();
@@ -300,6 +323,8 @@ fn callbacks(app: &App, tx: UnboundedSender<Command>, controls: &Arc<Mutex<Contr
     };
     let send = profile_sender();
     k.on_apply_profile(move |name| send(Command::ApplyProfile(name.to_string())));
+    let send = profile_sender();
+    k.on_create_profile(move |name| send(Command::CreateProfile(name.to_string())));
     let send = profile_sender();
     k.on_save_profile(move |name| send(Command::SaveProfile(name.to_string())));
     let send = sender();

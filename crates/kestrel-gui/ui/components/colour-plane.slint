@@ -1,0 +1,129 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import { Theme } from "../theme.slint";
+import { Ui } from "../state.slint";
+
+component Marker inherits Rectangle {
+    background: transparent;
+    border-width: 2px;
+    border-color: #ffffff;
+    border-radius: 7px;
+    Rectangle {
+        width: parent.width - 4px;
+        height: parent.height - 4px;
+        border-radius: 5px;
+        border-width: 1px;
+        border-color: #000000aa;
+    }
+}
+
+// Hue stays selectable even when the current RGB colour is grey or black.
+export component ColourPlane {
+    in property <color> value;
+    in property <string> label;
+    in property <bool> enabled;
+    callback picked(color, bool);
+    property <float> remembered-hue;
+    property <float> hue: root.value.to-hsv().saturation > 0 ? root.value.to-hsv().hue : root.remembered-hue;
+    property <float> sat: root.value.to-hsv().saturation;
+    property <float> light: root.value.to-hsv().value;
+
+    function choose-hue(h: float, done: bool) {
+        root.remembered-hue = clamp(h, 0, 359);
+        root.picked(Colors.hsv(root.remembered-hue, root.sat > 0 ? root.sat : 1, root.light > 0 ? root.light : 1), done);
+    }
+    function choose(s: float, v: float, done: bool) {
+        root.remembered-hue = root.hue;
+        root.picked(Colors.hsv(root.hue, clamp(s, 0, 1), clamp(v, 0, 1)), done);
+    }
+
+    min-width: 148px;
+    min-height: 108px;
+    HorizontalLayout {
+        spacing: 10px;
+        plane := Rectangle {
+            horizontal-stretch: 1;
+            border-radius: 7px;
+            background: @linear-gradient(90deg, #fff, Colors.hsv(root.hue, 1, 1));
+            accessible-role: groupbox;
+            accessible-label: @tr("Colour picker · {}", root.label);
+            Rectangle {
+                border-radius: parent.border-radius;
+                background: @linear-gradient(180deg, #00000000, #000);
+            }
+            Marker {
+                width: 14px; height: 14px;
+                x: root.sat * (plane.width - self.width);
+                y: (1 - root.light) * (plane.height - self.height);
+            }
+            xy := TouchArea {
+                enabled: root.enabled;
+                mouse-cursor: crosshair;
+                function update(done: bool) {
+                    root.choose(self.mouse-x / self.width, 1 - self.mouse-y / self.height, done);
+                }
+                pointer-event(e) => {
+                    if e.button == PointerEventButton.left && e.kind == PointerEventKind.down {
+                        keys.focus();
+                        self.update(false);
+                    }
+                    if e.button == PointerEventButton.left && e.kind == PointerEventKind.up { self.update(true); }
+                }
+                moved => { if self.pressed { self.update(false); } }
+            }
+            keys := FocusScope {
+                enabled: root.enabled && Ui.dialog == 0;
+                key-pressed(e) => {
+                    if e.text == Key.LeftArrow { root.choose(root.sat - 0.02, root.light, true); }
+                    else if e.text == Key.RightArrow { root.choose(root.sat + 0.02, root.light, true); }
+                    else if e.text == Key.UpArrow { root.choose(root.sat, root.light + 0.02, true); }
+                    else if e.text == Key.DownArrow { root.choose(root.sat, root.light - 0.02, true); }
+                    else { return reject; }
+                    return accept;
+                }
+            }
+            if keys.has-focus: Rectangle { border-radius: 7px; border-width: 2px; border-color: Theme.accent; }
+        }
+        spectrum := Rectangle {
+            width: 24px;
+            border-radius: 6px;
+            background: @linear-gradient(180deg, #f00 0%, #ff0 16.67%, #0f0 33.33%, #0ff 50%, #00f 66.67%, #f0f 83.33%, #f00 100%);
+            accessible-role: slider;
+            accessible-label: @tr("Hue · {}", root.label);
+            accessible-value: round(root.hue);
+            accessible-value-minimum: 0;
+            accessible-value-maximum: 359;
+            accessible-action-increment => { root.choose-hue(root.hue + 1, true); }
+            accessible-action-decrement => { root.choose-hue(root.hue - 1, true); }
+            accessible-action-set-value(v) => { if v.is-float() { root.choose-hue(v.to-float(), true); } }
+            Marker {
+                width: parent.width + 4px;
+                height: 9px;
+                y: root.hue / 359 * (parent.height - self.height);
+            }
+            TouchArea {
+                enabled: root.enabled;
+                mouse-cursor: pointer;
+                pointer-event(e) => {
+                    if e.button == PointerEventButton.left && e.kind == PointerEventKind.down {
+                        hue-keys.focus();
+                        root.choose-hue(359 * self.mouse-y / self.height, false);
+                    }
+                    if e.button == PointerEventButton.left && e.kind == PointerEventKind.up {
+                        root.choose-hue(359 * self.mouse-y / self.height, true);
+                    }
+                }
+                moved => { if self.pressed { root.choose-hue(359 * self.mouse-y / self.height, false); } }
+            }
+            hue-keys := FocusScope {
+                enabled: root.enabled && Ui.dialog == 0;
+                key-pressed(e) => {
+                    if e.text == Key.UpArrow { root.choose-hue(root.hue - 3, true); }
+                    else if e.text == Key.DownArrow { root.choose-hue(root.hue + 3, true); }
+                    else { return reject; }
+                    return accept;
+                }
+            }
+            if hue-keys.has-focus: Rectangle { border-radius: 6px; border-width: 2px; border-color: Theme.text; }
+        }
+    }
+}

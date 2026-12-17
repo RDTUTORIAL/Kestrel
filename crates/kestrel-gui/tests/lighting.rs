@@ -87,7 +87,7 @@ fn wave_directions_render_different_patterns_at_the_same_instant() {
     let k = app.global::<Kestrel>();
     k.set_kbd_effect(3);
     // The direction picker is hidden, so only the preview can change.
-    let frames = [0, 1, 2, 3].map(|direction| {
+    let frames = [0, 1].map(|direction| {
         k.set_kbd_direction(direction);
         app.window().take_snapshot().unwrap()
     });

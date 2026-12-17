@@ -34,7 +34,7 @@ export component App inherits Window {
         Kestrel.has-mode || Kestrel.has-fan-cpu || Kestrel.has-fan-gpu,
         Kestrel.has-kbd-brightness || Kestrel.has-kbd-effect || Kestrel.has-kbd-zones || Kestrel.has-kbd-color || Kestrel.has-kbd-speed || Kestrel.has-kbd-direction || Kestrel.has-kbd-timeout,
         Kestrel.has-logo-color || Kestrel.has-logo-brightness || Kestrel.has-logo-effect || Kestrel.has-logo-speed,
-        Kestrel.has-charge-limit || Kestrel.has-usb-floor,
+        Kestrel.has-charge-limit || Kestrel.has-usb-floor || Kestrel.calibration >= 0,
         true,
     ];
     // Keep the controls within comfortable reach on very wide desktops.
@@ -118,7 +118,7 @@ export component App inherits Window {
                     NeonButton {
                         text: @tr("Apply");
                         primary: true;
-                        enabled: root.pending && Kestrel.applying-page == 0;
+                        enabled: root.pending && Kestrel.applying-page == 0 && !(root.page == 1 && Kestrel.needs-direction);
                         clicked => { Kestrel.apply-page(root.page); }
                     }
                 }
@@ -137,7 +137,8 @@ export component App inherits Window {
     if Ui.dialog == 1: Dialog {
         title: @tr("Calibrate battery");
         text: @tr("Keep the charger connected for the whole cycle. The battery is discharged and then fully charged, which takes several hours. You can stop it at any time.");
-        confirm-text: @tr("Start");
+        confirm-text: @tr("Start calibration");
+        confirm-enabled: Kestrel.can-calibrate;
         confirmed => {
             Kestrel.calibrate(true);
             Ui.dialog = 0;
@@ -147,27 +148,34 @@ export component App inherits Window {
         }
     }
 
-    if Ui.dialog == 2: Dialog {
-        title: @tr("Save profile");
-        text: @tr("Saves the current settings as a new profile, or replaces a profile with the same name.");
-        confirm-text: @tr("Save");
-        confirm-enabled: name.text != "";
+    if Ui.dialog == 2: creation := Dialog {
+        property <int> status: Kestrel.name-status(name.text, Kestrel.profile-names);
+        title: @tr("New profile");
+        text: @tr("Save the current mode, both fans, keyboard and logo together. Battery settings stay the same across profiles.");
+        confirm-text: @tr("Create profile");
+        confirm-enabled: self.status == 0 && !Kestrel.profile-busy;
         confirmed => {
-            Kestrel.save-profile(name.text);
+            Kestrel.create-profile(name.text);
             Ui.dialog = 0;
         }
         cancelled => {
             Ui.dialog = 0;
         }
         name := TextField {
+            init => { self.focus(); }
             label: @tr("Profile name");
             placeholder: @tr("Profile name");
             accepted(t) => {
-                if t != "" {
-                    Kestrel.save-profile(t);
+                if creation.confirm-enabled {
+                    Kestrel.create-profile(t);
                     Ui.dialog = 0;
                 }
             }
+        }
+        if name.text != "" && creation.status != 0: Text {
+            color: Theme.warn;
+            wrap: word-wrap;
+            text: creation.status == 2 ? @tr("That name is already in use.") : @tr("Enter a name without leading or trailing spaces.");
         }
     }
 }

@@ -78,6 +78,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     );
     k.set_on_ac(true);
     k.set_battery_percent(80);
+    k.set_calibration(1);
     k.set_battery_status("Not charging".into());
     k.set_charge_limit(80);
     k.set_live_charge_limit(80);
@@ -87,6 +88,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     k.set_profiles(
         [ProfileView {
             name: "Gaming".into(),
+            keyboard: 3,
+            keyboard_brightness: 90,
+            logo: 2,
+            logo_brightness: 80,
+            keyboard_color: Default::default(),
+            logo_color: Default::default(),
             summary: "TURBO · CPU AUTO · GPU AUTO".into(),
             zones: k.get_zones(),
             active: true,

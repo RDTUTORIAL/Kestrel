@@ -19,7 +19,6 @@ export component LogoPage {
     in property <length> available-width;
     property <int> brightness: Kestrel.has-logo-brightness ? Kestrel.logo-brightness : 100;
     property <bool> paused;
-    property <[string]> effects: [@tr("Static"), @tr("Breathing"), @tr("Neon")];
     HorizontalLayout {
         spacing: 16px;
         GlassPanel {
@@ -32,7 +31,7 @@ export component LogoPage {
                     height: 38px;
                     Heading {
                         horizontal-stretch: 1;
-                        text: root.brightness == 0 ? @tr("Lights off") : root.effects[Kestrel.logo-effect];
+                        text: root.brightness == 0 ? @tr("Lights off") : Names.logo-labels[Kestrel.logo-effect];
                     }
                     if Kestrel.logo-effect != 0 && root.brightness > 0: NeonButton {
                         text: root.paused ? @tr("Resume preview") : @tr("Pause preview");
@@ -76,7 +75,7 @@ export component LogoPage {
                 if Kestrel.has-logo-effect: Heading { text: @tr("Effect"); }
                 if Kestrel.has-logo-effect: Segmented {
                     label: @tr("Logo effect");
-                    labels: root.effects;
+                    labels: Names.logo-labels;
                     current: Kestrel.logo-effect;
                     selected(i) => {
                         root.paused = false;
@@ -112,6 +111,10 @@ export component LogoPage {
                     text: @tr("Neon cycles through the spectrum. Select Static or Breathing for a single colour.");
                     color: Theme.text-2;
                     wrap: word-wrap;
+                }
+                if Kestrel.has-logo-effect && Kestrel.has-logo-color && Kestrel.logo-effect == 2: NeonButton {
+                    text: @tr("Pick a static colour");
+                    clicked => { Kestrel.set-text("logo.effect", "static"); }
                 }
             }
         }

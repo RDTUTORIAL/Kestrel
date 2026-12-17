@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { Theme } from "../theme.slint";
-import { Kestrel, Ui } from "../state.slint";
+import { Kestrel, Ui, Names, ZoneView } from "../state.slint";
 import { GlassPanel, Caption } from "../components/glass-panel.slint";
 import { NeonButton } from "../components/neon-button.slint";
 import { Dropdown } from "../components/dropdown.slint";
@@ -21,10 +21,60 @@ component RuleRow {
     }
 }
 
+component LightRow {
+    in property <string> label;
+    in property <string> effect;
+    in property <int> brightness;
+    in property <bool> spectrum;
+    in property <[ZoneView]> colours;
+    height: 26px;
+    HorizontalLayout {
+        spacing: 6px;
+        Text {
+            width: 90px;
+            text: root.label;
+            color: Theme.text-2;
+            font-size: 13px;
+            vertical-alignment: center;
+        }
+        if root.spectrum: Rectangle {
+            width: 32px;
+            height: 12px;
+            border-radius: 4px;
+            background: @linear-gradient(90deg, #ff6262, #ffc250, #4ce1a0, #589cff, #d166ff);
+        }
+        if !root.spectrum: HorizontalLayout {
+            width: 32px;
+            spacing: 2px;
+            cross-axis-alignment: center;
+            for z in root.colours: Swatch {
+                height: 12px;
+                border-radius: 3px;
+                horizontal-stretch: 1;
+                zone: z;
+            }
+        }
+        Text {
+            horizontal-stretch: 1;
+            text: root.effect;
+            vertical-alignment: center;
+            overflow: elide;
+            font-size: 13px;
+            color: Theme.text;
+        }
+        if root.brightness >= 0: Text {
+            text: root.brightness + "%";
+            color: Theme.text-2;
+            font-size: 13px;
+            vertical-alignment: center;
+        }
+    }
+}
+
 export component ProfilesPage {
     property <int> columns: max(1, floor((self.width + 16px) / 316px));
     property <length> card-width: (self.width - (root.columns - 1) * 16px) / root.columns;
-    property <length> card-height: 168px;
+    property <length> card-height: 216px;
 
     VerticalLayout {
         spacing: 20px;
@@ -61,7 +111,7 @@ export component ProfilesPage {
                 vertical-alignment: center;
             }
             NeonButton {
-                text: @tr("Save current as…");
+                text: @tr("New profile");
                 enabled: !Kestrel.profile-busy;
                 clicked => {
                     Ui.dialog = 2;
@@ -81,28 +131,43 @@ export component ProfilesPage {
                 VerticalLayout {
                     padding: 18px;
                     spacing: 8px;
-                    Text {
-                        text: p.name;
-                        font-weight: 600;
-                        font-size: 18px;
-                        color: Theme.text;
-                        overflow: elide;
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Text {
+                            horizontal-stretch: 1;
+                            text: p.name;
+                            font-weight: 600;
+                            font-size: 18px;
+                            color: Theme.text;
+                            overflow: elide;
+                        }
+                        if p.active: Text {
+                            text: @tr("Active");
+                            vertical-alignment: center;
+                            color: Theme.accent;
+                            font-size: 13px;
+                        }
                     }
                     Text {
                         text: p.summary;
                         font-family: Theme.mono;
-                        font-size: 13px;
+                        font-size: 12px;
                         color: Theme.text-2;
                         overflow: elide;
                     }
-                    HorizontalLayout {
-                        alignment: start;
-                        spacing: 8px;
-                        for z in p.zones: Swatch {
-                            width: 34px;
-                            height: 16px;
-                            zone: z;
-                        }
+                    LightRow {
+                        label: @tr("Keyboard");
+                        effect: p.keyboard < 0 ? "—" : Names.keyboard-labels[p.keyboard];
+                        brightness: p.keyboard-brightness;
+                        spectrum: p.keyboard == 2 || p.keyboard == 3;
+                        colours: p.keyboard == 0 ? p.zones : [p.keyboard-color];
+                    }
+                    LightRow {
+                        label: @tr("Logo");
+                        effect: p.logo < 0 ? "—" : Names.logo-labels[p.logo];
+                        brightness: p.logo-brightness;
+                        spectrum: p.logo == 2;
+                        colours: [p.logo-color];
                     }
                     HorizontalLayout {
                         alignment: end;
@@ -119,7 +184,7 @@ export component ProfilesPage {
                             text: @tr("Delete");
                             danger: true;
                             accessible-label: @tr("Delete {}", p.name);
-                            enabled: !p.in-use;
+                            enabled: !p.in-use && !p.active;
                             tooltip: p.in-use ? @tr("In use by the start-up profile or a rule") : "";
                             clicked => {
                                 Kestrel.delete-profile(p.name);

@@ -181,7 +181,19 @@ export component BatteryPage {
                         text: @tr("CALIBRATION");
                     }
                     Text {
-                        text: @tr("Runs a full discharge and charge to re-measure the battery. Kestrel cannot tell whether a cycle is running.");
+                        text: Kestrel.calibration == 1 ? @tr("Calibration active")
+                            : Kestrel.calibration == 0 ? @tr("Calibration inactive") : @tr("Status unavailable");
+                        font-size: 17px;
+                        font-weight: 600;
+                        color: Kestrel.calibration == 1 ? Theme.accent : Theme.text;
+                        accessible-role: text;
+                        accessible-label: self.text;
+                    }
+                    Text {
+                        text: Kestrel.calibration == 1 ? @tr("Keep the charger connected. The percentage shows battery charge, not cycle progress.")
+                            : Kestrel.calibration < 0 ? @tr("The driver did not report a calibration status.")
+                            : !Kestrel.on-ac ? @tr("Connect your charger to start calibration.")
+                            : @tr("Re-measure battery capacity with a full discharge and recharge.");
                         wrap: word-wrap;
                         font-size: 14px;
                         color: Theme.text-2;
@@ -189,12 +201,14 @@ export component BatteryPage {
                 }
                 NeonButton {
                     text: @tr("Start");
+                    enabled: Kestrel.can-calibrate;
                     clicked => {
                         Ui.dialog = 1;
                     }
                 }
                 NeonButton {
                     text: @tr("Stop");
+                    enabled: Kestrel.calibration == 1;
                     clicked => {
                         Kestrel.calibrate(false);
                     }

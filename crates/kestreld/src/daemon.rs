@@ -380,31 +380,53 @@ impl Daemon {
     }
 
     pub fn put_profile(&self, name: &str, settings: &Settings) -> Result<()> {
+        self.store_profile(&mut self.lock(), name, settings)
+    }
+
+    fn store_profile(&self, g: &mut Inner, name: &str, settings: &Settings) -> Result<()> {
         if name.is_empty() {
             return Err(Error::InvalidValue("profile name is empty".into()));
         }
         let valid = keys::validate_settings(settings, Some(Scope::Profile)).map_err(Error::InvalidValue)?;
-        let mut g = self.lock();
-        g.config.profiles.insert(name.to_string(), valid);
-        self.save_config(&g)
+        let previous = g.config.profiles.insert(name.to_string(), valid);
+        if let Err(error) = self.save_config(g) {
+            if let Some(original) = previous {
+                g.config.profiles.insert(name.to_string(), original);
+            } else {
+                g.config.profiles.remove(name);
+            }
+            return Err(error);
+        }
+        Ok(())
     }
 
-    /// Stores the current state, including zone colours set since start.
+    pub fn create_profile(&self, name: &str) -> Result<()> {
+        if !kestrel_core::config::valid_new_profile_name(name) {
+            return Err(Error::InvalidValue("invalid profile name".into()));
+        }
+        let mut g = self.lock();
+        if g.config.profiles.contains_key(name) {
+            return Err(Error::InvalidValue("profile already exists".into()));
+        }
+        self.capture_profile(&mut g, name)
+    }
+
     pub fn save_profile(&self, name: &str) -> Result<()> {
+        self.capture_profile(&mut self.lock(), name)
+    }
+
+    /// Capture and publish one consistent snapshot while holding the settings lock.
+    fn capture_profile(&self, g: &mut Inner, name: &str) -> Result<()> {
         let mut snapshot = hwmap::capture(&self.hw);
-        {
-            let g = self.lock();
-            for (k, v) in &g.live {
-                if k.starts_with("kbd.zone") {
-                    snapshot.insert(k.clone(), v.clone());
-                }
+        for (k, v) in &g.live {
+            if k.starts_with("kbd.zone") {
+                snapshot.insert(k.clone(), v.clone());
             }
         }
-        self.put_profile(name, &snapshot)?;
-        let mut g = self.lock();
+        self.store_profile(g, name, &snapshot)?;
         g.active_profile = name.to_string();
         g.modified = false;
-        self.save_state(&g);
+        self.save_state(g);
         Ok(())
     }
 
@@ -793,6 +815,24 @@ mode = "turbo"
         assert_eq!(t.f.get(path), "0 255 128");
         t.d.set(&one("kbd.zone2", Value::str("#111111"))).unwrap();
         assert_eq!(t.d.state()["kbd.zone2"], Value::str("#111111"));
+    }
+
+    #[test]
+    fn new_profile_never_replaces_a_name_or_leaves_failed_creations_in_memory() {
+        let t = setup(Some(CFG));
+        let before = t.d.get_profile("daily").unwrap();
+        for name in ["", " ", " bad", "two\nlines", "daily"] {
+            assert!(t.d.create_profile(name).is_err());
+        }
+        assert_eq!(t.d.get_profile("daily").unwrap(), before);
+        assert_eq!(t.d.active_profile(), "gaming");
+        t.d.create_profile("studio").unwrap();
+        assert_eq!(t.d.active_profile(), "studio");
+        assert!(t.d.create_profile("studio").is_err());
+        t.d.save_profile("studio").unwrap();
+        let broken = setup(Some("[broken"));
+        assert!(broken.d.create_profile("studio").is_err());
+        assert!(broken.d.get_profile("studio").is_err());
     }
 
     #[test]

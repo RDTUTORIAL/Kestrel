@@ -101,6 +101,7 @@ fn controls_and_daemon_stay_in_sync() {
         let sys = FakeSysfs::new();
         std::fs::write(sys.root().join("kestrel.toml"), CONFIG).unwrap();
         let (_bus, address) = private_bus();
+        sys.set("sys/devices/platform/kestrel-wmi/kbd_direction", "down");
         let daemon = start_daemon(&sys, &address);
         let app = App::new().unwrap();
         slint::select_bundled_translation("en").unwrap();
@@ -187,11 +188,26 @@ fn controls_and_daemon_stay_in_sync() {
         click(&app, "Cancel").await;
         assert!(!enabled(&app, "Apply"));
         click(&app, "Zone 2").await;
+        let pick = |label: &str| {
+            let plane = ElementHandle::find_by_accessible_label(&app, label).next().unwrap();
+            let origin = plane.absolute_position();
+            let size = plane.size();
+            assert!(size.width > 90. && size.height > 60.);
+            let point =
+                slint::LogicalPosition::new(origin.x + size.width * 0.77, origin.y + size.height * 0.27);
+            async move { plane.drag(point, PointerEventButton::Left).await }
+        };
+        pick("Colour picker · Zone 2").await;
+        assert!(enabled(&app, "Apply"));
+        assert_eq!(sys.get(zone), "0 0 0");
         click(&app, "Zone 2 preset 7").await;
         assert!(enabled(&app, "Copy to all zones"));
         assert!(enabled(&app, "Apply") && !enabled(&app, "Save profile"));
         click(&app, "Logo").await;
         assert!(!enabled(&app, "Apply"));
+        pick("Colour picker · Logo colour").await;
+        assert!(enabled(&app, "Apply"));
+        assert_eq!(sys.get(logo), old_logo);
         click(&app, "Logo colour preset 7").await;
         let (tx, rx) = tokio::sync::oneshot::channel();
         slint::Timer::single_shot(Duration::from_millis(1200), move || tx.send(()).unwrap());
@@ -201,27 +217,36 @@ fn controls_and_daemon_stay_in_sync() {
         click(&app, "Cancel").await;
         assert!(!enabled(&app, "Apply"));
         click(&app, "Logo colour preset 7").await;
+        // Cancel is also disabled while a request is in flight. Wait for
+        // readback before interacting with the next effect or changing pages.
+        let applied = || app.global::<Kestrel>().get_applying_page() == 0 && !enabled(&app, "Cancel");
         click(&app, "Apply").await;
-        wait_for("logo alone applied", || sys.get(logo) == "0 229 255" && !enabled(&app, "Cancel")).await;
+        wait_for("logo alone applied", || sys.get(logo) == "0 229 255" && applied()).await;
         assert_eq!(sys.get(zone), "0 0 0");
         click(&app, "Logo effect Neon").await;
         assert!(enabled(&app, "Logo speed"));
+        click(&app, "Pick a static colour").await;
+        assert!(checked(&app, "Logo effect Static"));
+        assert!(!enabled(&app, "Apply"));
+        click(&app, "Logo effect Neon").await;
         assert!(ElementHandle::find_by_accessible_label(&app, "Logo colour preset 7").next().is_none());
         click(&app, "Cancel").await;
         assert!(!enabled(&app, "Logo speed"));
         click(&app, "Keyboard").await;
         assert!(enabled(&app, "Apply"));
         click(&app, "Apply").await;
-        wait_for("cyan in zone 2", || sys.get(zone) == "0 229 255" && !enabled(&app, "Cancel")).await;
+        wait_for("cyan in zone 2", || sys.get(zone) == "0 229 255" && applied()).await;
         click(&app, "Keyboard effect Wave").await;
-        click(&app, "Direction Down").await;
-        assert!(checked(&app, "Direction Down"));
-        assert_ne!(sys.get(direction), "down");
+        for unavailable in ["Direction Up", "Direction Down"] {
+            assert!(ElementHandle::find_by_accessible_label(&app, unavailable).next().is_none());
+        }
+        assert!(!enabled(&app, "Apply"), "legacy direction requires a horizontal choice");
+        click(&app, "Direction Left").await;
+        assert!(checked(&app, "Direction Left"));
+        assert_ne!(sys.get(direction), "left");
         click(&app, "Apply").await;
-        wait_for("wave down", || {
-            sys.get(effect) == "wave" && sys.get(direction) == "down" && !enabled(&app, "Cancel")
-        })
-        .await;
+        wait_for("wave left", || sys.get(effect) == "wave" && sys.get(direction) == "left" && applied())
+            .await;
         click(&app, "Keyboard effect Neon").await;
         click(&app, "Logo").await;
         click(&app, "Copy keyboard effect").await;
@@ -233,6 +258,10 @@ fn controls_and_daemon_stay_in_sync() {
         assert!(checked(&app, "Keyboard effect Neon"));
         click(&app, "Cancel").await;
         assert!(checked(&app, "Keyboard effect Wave"));
+        click(&app, "Edit static zones").await;
+        assert!(checked(&app, "Keyboard effect Static"));
+        assert_eq!(sys.get(effect), "wave");
+        click(&app, "Cancel").await;
         click(&app, "Battery").await;
         click(&app, "80%").await;
         assert_eq!(sys.get(charge), "100");
@@ -241,13 +270,74 @@ fn controls_and_daemon_stay_in_sync() {
         assert!(!enabled(&app, "Apply"));
         click(&app, "80%").await;
         click(&app, "Apply").await;
-        wait_for("charge threshold", || sys.get(charge) == "80" && !enabled(&app, "Cancel")).await;
+        wait_for("charge threshold", || sys.get(charge) == "80" && applied()).await;
         assert_eq!(sys.get("sys/devices/platform/kestrel-wmi/logo_speed"), "1");
         click(&app, "Start").await;
         click(&app, "Cancel").await;
-        assert_eq!(sys.get("sys/devices/platform/kestrel-wmi/battery_calibration"), "0");
+        let calibration = "sys/devices/platform/kestrel-wmi/battery_calibration";
+        assert_eq!(sys.get(calibration), "0");
+        assert!(!enabled(&app, "Stop"));
+        click(&app, "Start").await;
+        click(&app, "Start calibration").await;
+        wait_for("confirmed start", || {
+            sys.get(calibration) == "1" && enabled(&app, "Stop") && !enabled(&app, "Start")
+        })
+        .await;
+        click(&app, "Stop").await;
+        wait_for("confirmed stop", || {
+            sys.get(calibration) == "0" && enabled(&app, "Start") && !enabled(&app, "Stop")
+        })
+        .await;
 
         click(&app, "Profiles").await;
+        click(&app, "New profile").await;
+        let field = ElementHandle::find_by_accessible_label(&app, "Profile name").next().unwrap();
+        for invalid in ["   ", "daily", " studio "] {
+            field.set_accessible_value(invalid);
+            assert!(!enabled(&app, "Create profile"));
+        }
+        field.set_accessible_value("Evening");
+        assert!(enabled(&app, "Create profile"));
+        click(&app, "Create profile").await;
+        wait_for("complete new profile", || {
+            if app.global::<Kestrel>().get_active_profile() != "Evening" {
+                return false;
+            }
+            let cfg = kestrel_core::Config::load(&sys.root().join("kestrel.toml")).unwrap().unwrap();
+            let saved = &cfg.profiles["Evening"];
+            for (key, value) in [
+                ("mode", "quiet"),
+                ("fan.cpu", "auto"),
+                ("fan.gpu", "auto"),
+                ("kbd.zone2", "#00e5ff"),
+                ("kbd.effect", "wave"),
+                ("kbd.direction", "left"),
+                ("logo.color", "#00e5ff"),
+            ] {
+                assert_eq!(saved[key].as_str(), Some(value));
+            }
+            assert!(!saved.keys().any(|key| key.starts_with("battery.")));
+            assert_eq!(cfg.profiles["daily"]["mode"].as_str(), Some("turbo"));
+            true
+        })
+        .await;
+        click(&app, "Apply daily").await;
+        wait_for("different profile", || {
+            sys.get(MODE) == "performance" && app.global::<Kestrel>().get_active_profile() == "daily"
+        })
+        .await;
+        click(&app, "Apply Evening").await;
+        wait_for("lighting and fans restored together", || {
+            sys.get(MODE) == "quiet"
+                && sys.get(effect) == "wave"
+                && sys.get(direction) == "left"
+                && sys.get(logo) == "0 229 255"
+                && sys.get(charge) == "80"
+                && sys.get("sys/class/hwmon/hwmon4/pwm1_enable") == "2"
+                && sys.get("sys/class/hwmon/hwmon4/pwm2_enable") == "2"
+                && app.global::<Kestrel>().get_active_profile() == "Evening"
+        })
+        .await;
         assert!(enabled(&app, "Apply studio"));
         click(&app, "Apply studio").await;
         wait_for("studio profile", || {

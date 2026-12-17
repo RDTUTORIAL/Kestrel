@@ -21,6 +21,7 @@ pub trait Daemon {
     fn apply_profile(&self, name: &str) -> zbus::Result<HashMap<String, String>>;
     fn get_profile(&self, name: &str) -> zbus::Result<HashMap<String, OwnedValue>>;
     fn put_profile(&self, name: &str, settings: HashMap<&str, ZValue<'_>>) -> zbus::Result<()>;
+    fn create_profile(&self, name: &str) -> zbus::Result<()>;
     fn save_profile(&self, name: &str) -> zbus::Result<()>;
     fn delete_profile(&self, name: &str) -> zbus::Result<()>;
     fn get_rules(&self) -> zbus::Result<HashMap<String, OwnedValue>>;

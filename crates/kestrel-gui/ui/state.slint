@@ -12,6 +12,12 @@ export struct ZoneView {
 export struct ProfileView {
     name: string,
     summary: string,
+    keyboard: int,
+    logo: int,
+    keyboard-brightness: int,
+    logo-brightness: int,
+    keyboard-color: ZoneView,
+    logo-color: ZoneView,
     zones: [ZoneView],
     active: bool,
     // Used by `active` or a rule, so it cannot be deleted.
@@ -26,6 +32,8 @@ export struct ToastView {
 }
 
 export global Kestrel {
+    callback set-language(int);
+    in property <bool> language-unsaved;
     in property <bool> connected: false;
     in property <string> offline-reason;
 
@@ -89,6 +97,7 @@ export global Kestrel {
     in property <bool> kbd-uses-speed;
     in property <bool> kbd-uses-direction;
     in property <bool> kbd-uses-color;
+    out property <bool> needs-direction: has-kbd-direction && kbd-uses-direction && kbd-direction < 0;
     in-out property <color> kbd-color;
     in-out property <bool> kbd-timeout;
     in property <[ZoneView]> zones: [{}, {}, {}, {}];
@@ -101,6 +110,9 @@ export global Kestrel {
     in-out property <int> logo-speed: 3;
 
     // Battery; percent is -1 when there is no battery.
+    // Read-only firmware state. -1 unavailable, 0 inactive, 1 active.
+    in property <int> calibration: -1;
+    out property <bool> can-calibrate: calibration == 0 && on-ac && battery-percent >= 0;
     in property <int> battery-percent: -1;
     in property <string> battery-status;
     in property <int> live-charge-limit: 100;
@@ -136,6 +148,8 @@ export global Kestrel {
     // Rule name ("on_ac", "on_battery", "active") and profile name ("" for none).
     callback set-rule(string, string);
     callback apply-profile(string);
+    pure callback name-status(string, [string]) -> int;
+    callback create-profile(string);
     callback save-profile(string);
     callback delete-profile(string);
     callback calibrate(bool);
@@ -151,8 +165,10 @@ export global Ui {
 
 // Names the daemon uses, in the order the pages list them.
 export global Names {
+    out property <[string]> logo-labels: [@tr("Static"), @tr("Breathing"), @tr("Neon")];
+    out property <[string]> keyboard-labels: [@tr("Static"), @tr("Breathing"), @tr("Neon"), @tr("Wave"), @tr("Shifting"), @tr("Zoom"), @tr("Meteor"), @tr("Twinkling")];
     out property <[string]> modes: ["eco", "quiet", "balanced", "performance", "turbo"];
     out property <[string]> kbd-effects: ["static", "breathing", "neon", "wave", "shifting", "zoom", "meteor", "twinkling"];
-    out property <[string]> directions: ["right", "left", "up", "down"];
+    out property <[string]> directions: ["right", "left"];
     out property <[string]> logo-effects: ["static", "breathing", "neon"];
 }
