@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-source tools/compatibility.sh
+source tools/terminal.sh
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 sys=$tmp/sys

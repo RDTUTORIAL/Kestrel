@@ -3,22 +3,28 @@
 set -Eeuo pipefail
 
 install_files() {
-    local prefix=$1 app=org.kestrel.Kestrel
-    install -Dm755 target/release/{kestreld,kestrelctl,kestrel} -t "$prefix/bin"
-    install -Dm644 data/kestreld.service -t "$prefix/lib/systemd/system"
-    if [[ $scope != full ]]; then
-        sed -i '/^Conflicts=power-profiles-daemon.service$/d' "$prefix/lib/systemd/system/kestreld.service"
+    local prefix=$1 entry group dest src mode
+    missing_files "$prefix"
+    if [[ $# == 2 && $2 != "$(install_plan)" ]]; then
+        echo 'Installed files changed during setup. Run ./install.sh again.' >&2
+        return 1
     fi
-    install -Dm644 data/org.kestrel.Daemon1.conf -t "$prefix/share/dbus-1/system.d"
-    if [[ $scope != full ]]; then
-        sed -i '/PowerProfiles/d' "$prefix/share/dbus-1/system.d/org.kestrel.Daemon1.conf"
-    fi
-    install -Dm644 data/org.kestrel.Daemon1.service -t "$prefix/share/dbus-1/system-services"
-    install -Dm644 data/org.kestrel.policy -t "$prefix/share/polkit-1/actions"
-    install -Dm644 "data/$app.desktop" -t "$prefix/share/applications"
-    install -Dm644 crates/kestrel-gui/ui/assets/emblem.svg "$prefix/share/icons/hicolor/scalable/apps/$app.svg"
-    install -Dm644 LICENSE-GPL-3.0 crates/kestrel-gui/ui/assets/fonts/*-OFL.txt \
-        -t "$prefix/share/licenses/kestrel-gui"
+    for entry in "${missing[@]}"; do
+        IFS='|' read -r group dest src <<< "$entry"
+        mode=644
+        if [[ $dest == bin/* ]]; then mode=755; fi
+        install -Dm"$mode" "$src" "$prefix/$dest"
+        if [[ $scope != full ]]; then
+            case $dest in
+                lib/systemd/system/*) sed -i '/^Conflicts=power-profiles-daemon.service$/d' "$prefix/$dest" ;;
+                share/dbus-1/system.d/*) sed -i '/PowerProfiles/d' "$prefix/$dest" ;;
+            esac
+        fi
+    done
+    for src in LICENSE-GPL-3.0 crates/kestrel-gui/ui/assets/fonts/*-OFL.txt; do
+        dest="$prefix/share/licenses/kestrel-gui/${src##*/}"
+        if [[ ! -s $dest ]]; then install -Dm644 "$src" "$dest"; fi
+    done
 }
 
 install_driver() {
@@ -51,7 +57,7 @@ install_driver() {
           $(cat /sys/module/kestrel_wmi/version) == "$version" ]]; then
         if [[ $scope == full ]] || narrow_after_probe /sys; then return 0; fi
     elif [[ $scope == rgb+mode ]] && acer_modes /sys; then
-        echo 'Driver failed to load. Continuing with kernel modes only.' >&2
+        echo 'Driver failed to load. Continuing with the approved kernel modes only.'
         scope=mode
         return 0
     fi
@@ -74,12 +80,18 @@ narrow_after_probe() {
 }
 
 deploy() {
-    local bin
-    for bin in kestrel kestreld kestrelctl; do
-        [[ -x target/release/$bin ]] || { echo "Missing release binary $bin"; return 1; }
+    local package bin approved
+    approved=$(install_plan)
+    for package in "${packages[@]}"; do
+        bin=${package%-gui}
+        [[ -s target/release/$bin && -x target/release/$bin ]] || { echo "Missing release binary $bin"; return 1; }
     done
-    if [[ $scope != mode ]]; then install_driver; fi
-    if [[ $scope != full ]]; then
+    if [[ $need_driver == yes ]]; then
+        install_driver
+    elif [[ $scope == rgb* ]]; then
+        narrow_after_probe /sys || { echo 'Keyboard probe failed.' >&2; return 1; }
+    fi
+    if [[ $scope != full && ! -s /etc/kestrel/hardware-access ]]; then
         if [[ $scope == *mode ]] && ! acer_modes /sys; then
             echo 'The Acer profile provider changed. Please run the check again.' >&2
             return 1
@@ -92,8 +104,8 @@ deploy() {
         fi
         printf '%s %s\n' "$model_code" "$scope" | install -m600 /dev/stdin /etc/kestrel/hardware-access
     fi
-    install_files /usr
-    activate_services
+    install_files /usr "$approved"
+    if [[ $need_service == yes || $missing_grant == yes ]]; then activate_services; fi
     echo 'Kestrel installed. Open Kestrel from the application menu.'
 }
 
@@ -128,8 +140,13 @@ if [[ ${BASH_SOURCE[0]} == "$0" ]]; then
     cd "$(dirname "$0")/.."
     export PATH=/usr/sbin:/usr/bin:/sbin:/bin
     source tools/compatibility.sh
-    preflight
-    verify_approval "$@" || { echo 'Model or approved feature set changed. Run ./install.sh again.' >&2; exit 1; }
+    inspect_install /
+    if [[ $state == complete ]]; then echo 'Kestrel is already installed.'; exit 0; fi
+    preflight install
+    if [[ $# != 3 || $3 != "$(install_plan)" ]] || ! verify_approval "$1" "$2"; then
+        echo 'Laptop, features or missing files changed. Run ./install.sh again.' >&2
+        exit 1
+    fi
     trap 'echo "Deployment failed. Check dkms status and journalctl -u kestreld. See docs/compatibility.md for recovery." >&2' ERR
     deploy
 fi

@@ -1,12 +1,17 @@
 # Bash library. Call from the checkout root. No writes or privilege escalation.
+source tools/inventory.sh
 model_registry() {
     sed -nE 's/^KESTREL_MODEL\("([^"]+)", "([^"]+)", ([A-Z0-9]+)\)$/\1|\2|\3/p' driver/models.h
 }
 
 list_models() {
-    model_registry | awk -F'|' 'BEGIN {
+    model_registry | awk -F'|' -v lang="${language:-en}" 'BEGIN {
         label["FULL"]="tested"; label["RGB"]="limited RGB"; label["BOTH"]="limited RGB + mode";
         label["MODE"]="limited mode"; label["MODE614"]="limited mode (6.14+)"; label["NONE"]="diagnostic only"
+        if (lang == "id") {
+            label["FULL"]="teruji"; label["RGB"]="RGB terbatas"; label["BOTH"]="RGB + mode terbatas"
+            label["MODE"]="mode terbatas"; label["MODE614"]="mode terbatas (6.14+)"; label["NONE"]="hanya pemeriksaan"
+        }
     } { print $1, $2, "-", label[$3] }'
 }
 
@@ -145,19 +150,20 @@ check_system() {
         echo 'Missing running systemd or system D-Bus'
         failed=1
     fi
-    local tools=(gcc g++ make pkg-config systemctl pkcheck sudo)
-    if [[ $scope != mode ]]; then tools+=(dkms modprobe); fi
+    local tools=(systemctl pkcheck sudo)
+    if (( ${#packages[@]} )); then tools+=(gcc g++ make pkg-config); fi
+    if [[ $need_driver == yes ]]; then tools+=(dkms modprobe gcc make); fi
     for cmd in "${tools[@]}"; do
         if ! command -v "$cmd" >/dev/null; then
             echo "Missing $cmd"
             failed=1
         fi
     done
-    if [[ $scope != mode && ! -r /lib/modules/$kernel/build/Makefile ]]; then
+    if [[ $need_driver == yes && ! -r /lib/modules/$kernel/build/Makefile ]]; then
         echo 'Missing matching kernel headers'
         failed=1
     fi
-    if (( EUID != 0 )); then
+    if (( EUID != 0 && ${#packages[@]} )); then
         for cmd in rustc cargo; do
             release=$("$cmd" --version 2>/dev/null || true)
             if [[ ! $release =~ ^[a-z]+\ ([0-9]+)\.([0-9]+)\. ]] ||
@@ -168,13 +174,13 @@ check_system() {
         done
     fi
     for unit in tuned tuned-ppd tlp; do
-        [[ $scope == full ]] || break
+        [[ $scope == full && $need_service == yes ]] || break
         if systemctl is-active --quiet "$unit.service" 2>/dev/null; then
             echo "Conflicting service $unit is active. Resolve power management first."
             failed=1
         fi
     done
-    if [[ $scope != mode ]] && { grep -Eq '\[(integrity|confidentiality)\]' /sys/kernel/security/lockdown 2>/dev/null ||
+    if [[ $need_driver == yes ]] && { grep -Eq '\[(integrity|confidentiality)\]' /sys/kernel/security/lockdown 2>/dev/null ||
         grep -q '^Y' /sys/module/module/parameters/sig_enforce 2>/dev/null; }; then
         echo 'Module signing enforced. Verify DKMS key enrollment before continuing.'
         if ! command -v openssl >/dev/null; then
@@ -190,14 +196,19 @@ check_system() {
 
 preflight() {
     local file failed=0
+    check_hardware /sys || failed=1
+    if [[ $installed_modes_only == yes ]]; then
+        if [[ $scope == *mode ]]; then scope=mode; else failed=1; fi
+    fi
+    if [[ $scope == mode ]]; then need_driver=no; fi
     for file in "${driver_files[@]}"; do
+        [[ $need_driver == yes ]] || break
         if [[ ! -f $file || ! -r $file ]]; then
             echo "Missing driver source $file"
             failed=1
         fi
     done
-    check_hardware /sys || failed=1
-    check_system || failed=1
+    if (( failed == 0 )) || [[ ${1:-} == check ]]; then check_system || failed=1; fi
     if (( failed )); then
         echo 'BLOCKED. No system changes made. See docs/compatibility.md.'
         return 1
@@ -207,20 +218,6 @@ preflight() {
 
 # Exclude generated *.mod.c files even after a local kernel build.
 driver_files=(driver/{Kbuild,Makefile,dkms.conf,encode.h,kestrel.h,models.h,core.c,wmi.c,encode.c,logo.c,kbd.c,battery.c})
-
-confirm_scope() {
-    local answer
-    if [[ $scope == full ]]; then
-        echo 'Full installation includes DKMS and replaces power-profiles-daemon.'
-        read -r -p 'Build and install? [y/N] ' answer || return 1
-        [[ $answer == y || $answer == Y || $answer == yes || $answer == YES ]]
-    else
-        echo "Experimental Kestrel support for $model_code ($scope). Desktop power services stay active."
-        if [[ $scope == rgb* ]]; then echo 'RGB requires a successful driver probe.'; fi
-        read -r -p "Type $model_code to install this limited configuration: " answer || return 1
-        [[ -n $model_code && $answer == "$model_code" ]]
-    fi
-}
 
 verify_approval() {
     [[ $# == 2 && -n $model_code && $1 == "$model_code" && $2 == "$scope" ]]
