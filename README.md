@@ -26,8 +26,15 @@ From a trusted checkout, use a regular user account on the laptop.
 ```sh
 ./install.sh --list    # show each model and its maximum scope
 ./install.sh --check   # read-only diagnosis, no sudo
-./install.sh           # check again, confirm, build and install
+./install.sh           # review and install missing components
+./install.sh --lang id # use Indonesian (en for English)
 ```
+
+Setup checks your laptop, shows what it will add and waits for confirmation.
+Press Enter to cancel. A complete installation exits immediately without a
+build, a password prompt or a service restart. Setup preserves existing
+versions. It does not perform upgrades. See the [installation checks](docs/compatibility.md#installation-checks)
+for details.
 
 Unknown models receive a report and cannot install. Save a report with
 `./install.sh --check > kestrel-check.txt`. Review it before sharing.
@@ -42,7 +49,7 @@ when prompted. Keyboard RGB and kernel modes are evaluated independently.
 The desktop power service stays active. Fan, logo, keyboard timeout and
 battery controls are unavailable. Mode changes require a deliberate action.
 The full-feature instructions below apply to the PHN16-72.
-Close Kestrel before upgrading and wait for battery calibration to finish.
+Before driver installation, close Kestrel and wait for battery calibration to finish.
 
 ## Desktop app
 
@@ -129,6 +136,7 @@ These files are the driver's interface; with the daemon installed, use
 
 ```sh
 bash tests/installer.sh # compatibility fixtures and simulated installation
+bash tests/terminal-installer.sh # partial installation and repeat runs
 make -C tests check     # unit tests for the payload encoders
 make -C driver          # build against the running kernel
 sudo tools/hwtest.sh    # interactive hardware test (module loaded)

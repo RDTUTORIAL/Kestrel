@@ -6,6 +6,28 @@ module, writing firmware settings, contacting sudo or uploading a report.
 It exits with 0 for a preflight pass, 1 for blockers, and 2 for invalid options.
 Use `./install.sh --list` for the model list and maximum supported feature sets.
 
+## Installation checks
+
+Use `./install.sh --lang id` or `./install.sh --lang en` to select the language.
+Place the language before any other option, as in `./install.sh --lang id --list`.
+Technical diagnostics remain in English. Set `NO_COLOR=1` to disable terminal
+colours. Redirected output is always plain text.
+
+Setup looks for installed executables in `/usr/bin`, systemd, D-Bus and polkit
+files, the application menu entry and icon, and a driver for the running
+kernel where required. Running the app from a checkout does not install it.
+
+- A complete installation exits without confirmation, compilation or sudo.
+  If the service is inactive, check `systemctl status kestreld`.
+- A partial installation lists missing components. For example, restoring a
+  shortcut alone skips both Cargo and DKMS and leaves the service running.
+- A new installation checks compatibility before asking for confirmation.
+  Press Enter to cancel. Limited installations require the exact model code.
+
+The check uses file presence, size and executable permissions. It does not
+compare versions, verify binary integrity or automatically update software.
+Use `--check` for hardware diagnostics even if setup reports a complete install.
+
 ## Tested hardware
 
 | Laptop | Firmware and OS tested | Evidence |
@@ -103,8 +125,9 @@ type that code at the install prompt. A generic yes cannot grant limited
 access. The privileged step verifies the same code and feature set again.
 The final grant is in `/etc/kestrel/hardware-access`. RGB also uses an exact
 driver option in `/etc/modprobe.d/kestrel-legacy.conf`. Mode-only installation
-skips the DKMS build and needs no kernel headers. Run the installer again
-to approve newly available features.
+skips the DKMS build and needs no kernel headers. Rerunning setup
+keeps existing permissions.
+It does not automatically grant newly available features.
 
 The limited daemon leaves desktop power services in place. It never
 automatically restores a mode at startup, when changing chargers or on resume.
@@ -122,13 +145,16 @@ and CPU energy preference writes are disabled.
 After a passing check, close the GUI, wait for any calibration to finish
 and run `./install.sh`. Confirm only from a checkout you trust. The trial
 kernel build and Cargo run as the desktop user. The privileged step repeats
-hardware checks, installs and loads the driver when required,
-installs the files under /usr and starts the service. DKMS also compiles the
-module during installation. Profiles under /etc/kestrel are preserved.
+hardware checks and verifies the list of missing components. It installs
+missing files under /usr and activates the service when service setup is
+needed. Driver installation also builds and loads the module using DKMS.
+Profiles under /etc/kestrel are preserved.
 
 If deployment fails, some files or a DKMS installation can remain. Check
 `dkms status`, `journalctl -k -b`, and `journalctl -u kestreld -b`. Fix the
-reported problem and rerun the installer. If a previous driver is needed,
+reported problem and rerun the installer to add missing files. If all files
+are present but startup failed, inspect the service logs before restarting it.
+If a previous driver is needed,
 use its exact version from `dkms status` and your original sources. The
 installer refuses to overwrite differing sources with the same version.
 
