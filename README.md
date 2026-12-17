@@ -14,49 +14,31 @@ Kestrel has three parts:
 
 Not affiliated with Acer. "Predator" is a trademark of Acer Inc.
 
-## Supported laptops
+## Check compatibility and install
 
-| Model | Status |
-|---|---|
-| Acer Predator Helios Neo 16 PHN16-72 | tested |
+The Acer Predator Helios Neo 16 **PHN16-72** is the only model verified on
+hardware. The [compatibility guide](docs/compatibility.md) separates Kestrel
+results from older Turbo and RGB reports, with Linux setup and recovery steps.
 
-Other Acer gaming models may work with `modprobe kestrel_wmi force=1`. The
-driver only reads from firmware when it loads, and only exposes what it finds.
-
-## Install (driver)
-
-Needs `dkms` and the headers for your kernel.
+From a trusted checkout, use a regular user account on the laptop.
 
 ```sh
-sudo tools/dkms-install.sh
+./install.sh --list    # show the tested models
+./install.sh --check   # read-only diagnosis, no sudo
+./install.sh           # check again, confirm, build and install
 ```
 
-The module then loads automatically at boot on supported models.
+Unknown models receive a report and cannot install. Save a report with
+`./install.sh --check > kestrel-check.txt`. Review it before sharing.
+No information is uploaded. The report excludes serial numbers and UUIDs.
 
-## Install (daemon)
-
-Needs Rust (cargo) and polkit. Run as your normal user; the script builds,
-then asks for sudo to install:
-
-```sh
-tools/install-daemon.sh
-```
-
-This installs `kestreld` and `kestrelctl`, starts `kestreld.service`, and
-disables and masks `power-profiles-daemon`. Desktop power-profile switches and
-`powerprofilesctl` keep working through Kestrel. `tools/uninstall-daemon.sh`
-reverses it (`--purge` also removes `/etc/kestrel`).
+The source build needs Rust and Cargo 1.95+, C/C++ tools, DKMS and matching
+kernel headers. Deployment requires sudo, systemd, system D-Bus and polkit.
+The installer replaces power-profiles-daemon with Kestrel, enables kestreld,
+and installs the CLI, driver and desktop launcher. It keeps existing profiles.
+Close Kestrel before upgrading and wait for battery calibration to finish.
 
 ## Desktop app
-
-Install the daemon first. The GUI requires Rust 1.95 or later and a graphical
-session. To run it from the checkout without installing it, use
-`cargo run --locked -p kestrel-gui`. To install the release build, run as your
-regular user:
-
-```sh
-tools/install-gui.sh
-```
 
 Open **Kestrel** from the application menu or run `kestrel`. The app follows
 the system language until you choose **ID** (Indonesian) or **EN** (English)
@@ -140,6 +122,7 @@ These files are the driver's interface; with the daemon installed, use
 ## Development
 
 ```sh
+bash tests/installer.sh # compatibility fixtures and simulated installation
 make -C tests check     # unit tests for the payload encoders
 make -C driver          # build against the running kernel
 sudo tools/hwtest.sh    # interactive hardware test (module loaded)
