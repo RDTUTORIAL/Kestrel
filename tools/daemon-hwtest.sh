@@ -25,16 +25,16 @@ start=$(profile)
 echo "active profile at start: $start"
 
 kestrelctl profile save hwtest-a >/dev/null && ok "profile save" || bad "profile save"
-kestrelctl set mode=turbo fan.cpu=max >/dev/null && ok "set mode and fan" || bad "set mode and fan"
+kestrelctl set mode=turbo fan.cpu=max fan.gpu=max >/dev/null && ok "set mode and fan" || bad "set mode and fan"
 eq $PP performance "mode written"
 eq /sys/devices/system/cpu/cpu0/cpufreq/energy_performance_preference performance "EPP written"
-ask "Do the fans spin up to full speed?" && ok "fan max" || bad "fan max"
+ask "Do both fans (left and right) spin up to full speed?" && ok "fan max" || bad "fan max"
 kestrelctl set kbd.zone1=#ff0000 kbd.zone2=#ff0000 kbd.zone3=#ff0000 kbd.zone4=#ff0000 >/dev/null
 ask "Is the whole keyboard red?" && ok "zones via daemon" || bad "zones via daemon"
 kestrelctl profile save hwtest-b >/dev/null
 
 kestrelctl profile apply hwtest-a >/dev/null && ok "profile apply" || bad "profile apply"
-ask "Are the fans back to their earlier speed?" && ok "apply restores" || bad "apply restores"
+ask "Are both fans back to their earlier speed?" && ok "apply restores" || bad "apply restores"
 
 kestrelctl profile apply hwtest-b >/dev/null
 systemctl restart kestreld && sleep 2
@@ -69,7 +69,7 @@ else
 fi
 
 if ask "Test suspend and resume now?"; then
-	kestrelctl set mode=turbo fan.cpu=max >/dev/null
+	kestrelctl set mode=turbo fan.cpu=max fan.gpu=max >/dev/null
 	rtcwake -m mem -s 15 >/dev/null 2>&1 || systemctl suspend
 	sleep 3
 	eq $PP performance "mode after resume"
