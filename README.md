@@ -18,7 +18,8 @@ power modes. [Check your model](docs/compatibility.md#legacy-acer-models).
 
 ## Installation
 
-Open a terminal and run these commands as your regular user.
+[Download the latest release](https://github.com/RDTUTORIAL/Kestrel/releases/latest)
+and follow the instructions on the release page, or install from Git as your regular user.
 
 ```sh
 git clone https://github.com/RDTUTORIAL/Kestrel.git
