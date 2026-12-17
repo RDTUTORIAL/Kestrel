@@ -91,7 +91,7 @@ void kestrel_logo_resume(struct kestrel *k);
 
 /* kbd.c */
 extern const struct attribute_group kestrel_kbd_group;
-int kestrel_kbd_probe(struct kestrel *k);
+int kestrel_kbd_probe(struct kestrel *k, bool keyboard_only);
 void kestrel_kbd_resume(struct kestrel *k);
 
 /* battery.c */

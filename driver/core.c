@@ -12,8 +12,15 @@
 
 #include "kestrel.h"
 
-#define KESTREL_MODEL(vendor, product) { \
-	.ident = vendor " " product, \
+/* Legacy machines require opt-in for the exact product code. */
+static char *legacy_rgb;
+module_param(legacy_rgb, charp, 0444);
+MODULE_PARM_DESC(legacy_rgb, "Approved legacy keyboard model code");
+static bool keyboard_only;
+
+#define KESTREL_MODEL(vendor, product, evidence) { \
+	.ident = product, \
+	.driver_data = (void *)#evidence, \
 	.matches = { \
 		DMI_EXACT_MATCH(DMI_SYS_VENDOR, vendor), \
 		DMI_EXACT_MATCH(DMI_PRODUCT_NAME, product), \
@@ -67,15 +74,15 @@ static int kestrel_probe(struct platform_device *pdev)
 		return ret;
 	platform_set_drvdata(pdev, k);
 
-	ret = kestrel_logo_probe(k);
+	ret = keyboard_only ? 0 : kestrel_logo_probe(k);
 	if (ret)
 		return ret;
 
-	ret = kestrel_kbd_probe(k);
+	ret = kestrel_kbd_probe(k, keyboard_only);
 	if (ret)
 		return ret;
 
-	ret = kestrel_battery_probe(k);
+	ret = keyboard_only ? 0 : kestrel_battery_probe(k);
 	if (ret)
 		return ret;
 
@@ -117,12 +124,23 @@ static struct platform_device *kestrel_pdev;
 
 static int __init kestrel_init(void)
 {
-	if (!wmi_has_guid(KESTREL_GUID_GAMING) ||
-	    !wmi_has_guid(KESTREL_GUID_APGE) ||
-	    !wmi_has_guid(KESTREL_GUID_BATT))
+	const struct dmi_system_id *model = dmi_first_match(kestrel_dmi_table);
+	const char *evidence;
+
+	if (!model || !wmi_has_guid(KESTREL_GUID_GAMING))
 		return -ENODEV;
-	if (!dmi_check_system(kestrel_dmi_table))
+	evidence = model->driver_data;
+	keyboard_only = strcmp(evidence, "FULL") != 0;
+	if (keyboard_only) {
+		const char *code = strrchr(model->ident, ' ');
+
+		if (!code || !legacy_rgb || strcmp(legacy_rgb, code + 1) ||
+		    (strcmp(evidence, "RGB") && strcmp(evidence, "BOTH")))
+			return -ENODEV;
+	} else if (!wmi_has_guid(KESTREL_GUID_APGE) ||
+		   !wmi_has_guid(KESTREL_GUID_BATT)) {
 		return -ENODEV;
+	}
 
 	kestrel_pdev = platform_create_bundle(&kestrel_driver, kestrel_probe,
 					      NULL, 0, NULL, 0);
@@ -139,5 +157,5 @@ module_init(kestrel_init);
 module_exit(kestrel_exit);
 
 MODULE_DESCRIPTION("Acer gaming laptop lighting and battery controls");
-MODULE_VERSION("0.1.1");
+MODULE_VERSION("0.2.0");
 MODULE_LICENSE("GPL");

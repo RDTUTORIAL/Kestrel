@@ -397,12 +397,13 @@ static int kbd_probe_rgb(struct kestrel *k)
 	return 0;
 }
 
-int kestrel_kbd_probe(struct kestrel *k)
+int kestrel_kbd_probe(struct kestrel *k, bool keyboard_only)
 {
 	k->kbd.brightness = 100;
 	k->kbd.speed = 5;
 	k->kbd.direction = 1;
-	kbd_probe_timeout(k);
+	if (!keyboard_only)
+		kbd_probe_timeout(k);
 	return kbd_probe_rgb(k);
 }
 
