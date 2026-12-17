@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Hardware test for the installed kestreld service. Run as root on the target
-# laptop with kestrel_wmi loaded and tools/install-daemon.sh done. The
+# laptop with kestrel_wmi loaded and ./install.sh completed. The
 # profile active at the start is applied again at the end.
 set -uo pipefail
 
