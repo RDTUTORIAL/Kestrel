@@ -328,3 +328,45 @@ msgstr "Gagal mengatur {}: {}"
 
 msgid "Not allowed: this session cannot change settings"
 msgstr "Sesi ini tidak memiliki izin untuk mengubah pengaturan"
+
+msgid "Apply or cancel your changes on the Performance page first."
+msgstr "Terapkan atau batalkan perubahan di halaman Kinerja terlebih dahulu."
+
+msgid "This mode requires automatic cooling."
+msgstr "Mode ini mengatur kipas secara otomatis."
+
+msgid "Maximum speed selected"
+msgstr "Kecepatan maksimum dipilih"
+
+msgid "Speed follows temperature"
+msgstr "Kecepatan mengikuti suhu"
+
+msgid "CPU temperature"
+msgstr "Suhu CPU"
+
+msgid "GPU temperature"
+msgstr "Suhu GPU"
+
+msgid "Operating mode"
+msgstr "Mode operasi"
+
+msgid "Active · {}"
+msgstr "Aktif · {}"
+
+msgid "Applying changes…"
+msgstr "Menerapkan perubahan…"
+
+msgid "Changes not applied"
+msgstr "Perubahan belum diterapkan"
+
+msgid "Applied · Profile not saved"
+msgstr "Sudah diterapkan · Profil belum disimpan"
+
+msgid "No pending changes"
+msgstr "Tidak ada perubahan tertunda"
+
+msgid "Select this mode again to restore Auto."
+msgstr "Pilih ulang mode ini untuk kembali ke Otomatis."
+
+msgid "Mode or profile changed. Pending performance edits were cleared."
+msgstr "Mode atau profil berubah. Pengaturan kinerja yang belum diterapkan dibatalkan."

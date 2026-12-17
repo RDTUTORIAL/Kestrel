@@ -1,72 +1,39 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { Theme } from "../theme.slint";
 
-// One telemetry tile: label, current value, and the last minute as a line.
-// `path` holds SVG path commands in a 100×100 box (src/telemetry.rs).
-export component Sparkline inherits Rectangle {
+// The most recent minute, using the fixed scale from telemetry.rs.
+export component Sparkline {
     in property <string> title;
     in property <string> value;
     in property <string> path;
     in property <color> tint: Theme.accent;
-
-    border-radius: 10px;
-    border-width: 1px;
-    border-color: Theme.panel-border;
-    background: #0a0f14b3;
+    horizontal-stretch: 1;
     accessible-role: text;
     accessible-label: root.title;
     accessible-value: root.value;
-
     HorizontalLayout {
-        padding: 10px;
-        spacing: 6px;
+        padding-left: 20px;
+        padding-right: 20px;
+        spacing: 8px;
         VerticalLayout {
-            width: 94px;
             alignment: center;
-            spacing: 2px;
-            Text {
-                text: root.title.to-uppercase();
-                font-family: Theme.heading;
-                font-weight: 700;
-                font-size: 15px;
-                letter-spacing: 1.5px;
-                color: Theme.text;
-            }
-            Text {
-                text: root.value;
-                font-family: Theme.mono;
-                font-weight: 700;
-                font-size: 28px;
-                color: Theme.text;
-            }
+            spacing: 5px;
+            Text { text: root.title; font-size: 13px; color: Theme.text-2; }
+            Text { text: root.value; font-size: 27px; font-weight: 600; color: Theme.text; }
         }
         Rectangle {
+            min-width: 70px;
             horizontal-stretch: 1;
-            min-width: 62px;
+            height: parent.height * 0.70;
+            y: (parent.height - self.height)/2;
             clip: true;
-            background: @linear-gradient(180deg, root.tint.with-alpha(0.07) 0%, transparent 100%);
-            border-radius: 4px;
-            for i in 9: Rectangle {
-                x: parent.width * (i + 1) / 10;
-                width: 1px;
-                background: root.tint.with-alpha(0.08);
-            }
             for i in 3: Rectangle {
                 y: parent.height * (i + 1) / 4;
                 height: 1px;
-                background: root.tint.with-alpha(0.08);
+                background: root.tint.with-alpha(0.09);
             }
-            if root.path != "": Path {
-                viewbox-width: 100;
-                viewbox-height: 100;
-                width: parent.width;
-                height: parent.height;
-                commands: root.path;
-                stroke: root.tint.with-alpha(0.25);
-                stroke-width: 6px;
-                stroke-line-join: round;
-            }
-            if root.path != "": Path {
+            if root.path != "" && root.value != "—": Path {
+                fit: fill;
                 viewbox-width: 100;
                 viewbox-height: 100;
                 width: parent.width;

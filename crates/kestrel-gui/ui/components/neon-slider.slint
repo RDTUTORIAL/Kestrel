@@ -92,9 +92,7 @@ export component NeonSlider {
                 width: root.knob / 2 + root.fraction * (parent.width - root.knob);
                 height: 6px;
                 border-radius: 3px;
-                background: @linear-gradient(90deg, root.tint.with-alpha(0.55) 0%, root.tint 100%);
-                drop-shadow-color: root.tint.with-alpha(0.5);
-                drop-shadow-blur: 8px;
+                background: root.tint;
             }
             Rectangle {
                 x: root.fraction * (parent.width - root.knob);
@@ -103,10 +101,8 @@ export component NeonSlider {
                 height: root.knob;
                 border-radius: root.knob / 2;
                 background: Theme.text;
-                border-width: 3px;
+                border-width: ta.pressed ? 5px : 3px;
                 border-color: root.tint;
-                drop-shadow-color: root.tint.with-alpha(0.6);
-                drop-shadow-blur: 10px;
             }
             ta := TouchArea {
                 enabled: root.enabled;

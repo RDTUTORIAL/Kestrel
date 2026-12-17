@@ -71,3 +71,37 @@ fn tiled_window_keeps_rightmost_controls_in_reach() {
         assert!(right <= 908.0 && control.size().width > 0., "{label} ends at {right}");
     }
 }
+
+#[test]
+fn both_manual_tracks_and_apply_fit_desktop_and_tiled_windows() {
+    use i_slint_backend_testing::ElementHandle;
+    i_slint_backend_testing::init_no_event_loop();
+    let app = App::new().unwrap();
+    slint::select_bundled_translation("id").unwrap();
+    app.show().unwrap();
+    let k = app.global::<Kestrel>();
+    k.set_has_mode(true);
+    k.set_has_fan_cpu(true);
+    k.set_has_fan_gpu(true);
+    k.set_fan_cpu_mode(1);
+    k.set_fan_gpu_mode(1);
+    k.set_pending(true);
+    k.set_connected(true);
+    for (width, height) in [(900, 700), (1100, 700), (1280, 800), (908, 960), (908, 1158)] {
+        app.window().set_size(PhysicalSize::new(width, height));
+        for label in ["Kecepatan Kipas CPU", "Kecepatan Kipas GPU", "Terapkan", "Batal"] {
+            let control = ElementHandle::find_by_accessible_label(&app, label)
+                .next()
+                .unwrap_or_else(|| panic!("missing {label}"));
+            let pos = control.absolute_position();
+            let size = control.size();
+            assert!(
+                pos.x >= 0. && pos.x + size.width <= width as f32 && pos.y + size.height <= height as f32,
+                "{width}x{height}: {label} at {pos:?}, {size:?}"
+            );
+            if label.starts_with("Kecepatan") {
+                assert!(size.width >= 290., "{label} too narrow: {size:?}");
+            }
+        }
+    }
+}

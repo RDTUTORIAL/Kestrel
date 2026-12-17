@@ -59,6 +59,11 @@ pub enum Mode {
 impl Mode {
     pub const ALL: [Mode; 5] = [Mode::Eco, Mode::Quiet, Mode::Balanced, Mode::Performance, Mode::Turbo];
 
+    /// Whether this mode requires firmware control of both fans.
+    pub fn automatic_fans_only(self) -> bool {
+        matches!(self, Mode::Eco | Mode::Quiet)
+    }
+
     pub fn name(self) -> &'static str {
         match self {
             Mode::Eco => "eco",
@@ -150,6 +155,15 @@ impl Rgb {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_eco_and_quiet_require_automatic_fans() {
+        assert!(Mode::Eco.automatic_fans_only());
+        assert!(Mode::Quiet.automatic_fans_only());
+        assert!(!Mode::Balanced.automatic_fans_only());
+        assert!(!Mode::Performance.automatic_fans_only());
+        assert!(!Mode::Turbo.automatic_fans_only());
+    }
 
     #[test]
     fn mode_mappings_round_trip() {

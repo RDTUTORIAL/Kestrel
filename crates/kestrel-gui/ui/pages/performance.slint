@@ -7,150 +7,203 @@ import { FanGauge } from "../components/fan-gauge.slint";
 import { Segmented } from "../components/segmented.slint";
 import { NeonSlider } from "../components/neon-slider.slint";
 import { NeonToggle } from "../components/neon-toggle.slint";
+import { NeonButton } from "../components/neon-button.slint";
 import { Sparkline } from "../components/sparkline.slint";
 
 component FanCard inherits GlassPanel {
-    // "cpu" or "gpu".
     in property <string> fan;
     in property <string> title;
     in property <int> rpm;
     in property <int> mode;
     in property <int> percent;
-
+    in property <color> tint;
+    background: @linear-gradient(120deg, Theme.panel 30%, root.tint.mix(Theme.panel, 0.06) 100%);
     VerticalLayout {
-        padding: 14px;
+        padding: 20px;
         spacing: 14px;
         FanGauge {
             vertical-stretch: 1;
             title: root.title;
             rpm: root.rpm;
+            tint: root.tint;
         }
         Segmented {
             label: root.title;
             labels: [@tr("Auto"), @tr("Manual"), @tr("Max")];
             current: root.mode;
-            selected(i) => {
-                if root.fan == "cpu" {
-                    Kestrel.fan-cpu-mode = i;
-                } else {
-                    Kestrel.fan-gpu-mode = i;
-                }
-                Kestrel.set-fan(root.fan, i, root.percent, true);
-            }
+            enabled: !Kestrel.fans-locked && !Kestrel.applying;
+            selected(i) => { Kestrel.set-fan(root.fan, i, root.percent); }
         }
         Rectangle {
             height: 28px;
-            if root.mode == 1: NeonSlider {
+            if root.mode == 1 && !Kestrel.fans-locked: NeonSlider {
+                width: parent.width;
                 label: @tr("{} speed", root.title);
                 value: root.percent;
-                changed(v) => {
-                    if root.fan == "cpu" {
-                        Kestrel.fan-cpu-percent = v;
-                    } else {
-                        Kestrel.fan-gpu-percent = v;
-                    }
-                    Kestrel.set-fan(root.fan, 1, v, false);
-                }
-                released(v) => {
-                    Kestrel.set-fan(root.fan, 1, v, true);
-                }
+                tint: root.tint;
+                enabled: !Kestrel.applying;
+                changed(v) => { Kestrel.set-fan(root.fan, 1, v); }
+                released(v) => { Kestrel.set-fan(root.fan, 1, v); }
+            }
+            if root.mode != 1 || Kestrel.fans-locked: Text {
+                width: parent.width;
+                text: Kestrel.fans-locked && root.mode != 0 ? @tr("Select this mode again to restore Auto.")
+                    : Kestrel.fans-locked ? @tr("This mode requires automatic cooling.")
+                    : root.mode == 2 ? @tr("Maximum speed selected") : @tr("Speed follows temperature");
+                vertical-alignment: center;
+                font-size: 13px;
+                color: Kestrel.fans-locked && root.mode != 0 ? Theme.warn : Theme.text-2;
             }
         }
     }
 }
 
+component Divider inherits Rectangle {
+    width: 1px;
+    background: Theme.panel-border;
+}
+
 export component PerformancePage {
+    in property <bool> tall;
     property <[string]> mode-labels: [@tr("Eco"), @tr("Quiet"), @tr("Balanced"), @tr("Performance"), @tr("Turbo")];
     property <[image]> mode-icons: [
-        @image-url("../assets/icons/eco.svg"),
-        @image-url("../assets/icons/quiet.svg"),
-        @image-url("../assets/icons/balanced.svg"),
-        @image-url("../assets/icons/performance.svg"),
+        @image-url("../assets/icons/eco.svg"), @image-url("../assets/icons/quiet.svg"),
+        @image-url("../assets/icons/balanced.svg"), @image-url("../assets/icons/performance.svg"),
         @image-url("../assets/icons/turbo.svg"),
     ];
-
+    property <bool> stacked: root.tall && root.width < 920px && Kestrel.has-fan-cpu && Kestrel.has-fan-gpu;
+    property <length> gap: root.tall ? 20px : 14px;
     VerticalLayout {
-        spacing: 16px;
-        if Kestrel.has-mode: HorizontalLayout {
-            spacing: 16px;
-            for m[i] in Names.modes: ModeCard {
-                text: root.mode-labels[i];
-                icon: root.mode-icons[i];
-                active: Kestrel.mode == m;
-                clicked => {
-                    Kestrel.mode = m;
-                    Kestrel.set-mode(m);
+        spacing: root.gap;
+        GlassPanel {
+            height: root.tall ? 126px : 96px;
+            HorizontalLayout {
+                padding-top: 12px;
+                padding-bottom: 12px;
+                Sparkline {
+                    title: @tr("CPU temperature");
+                    value: Kestrel.cpu-temp;
+                    path: Kestrel.cpu-temp-path;
+                }
+                Divider { }
+                Sparkline {
+                    title: @tr("GPU temperature");
+                    value: Kestrel.gpu-temp;
+                    path: Kestrel.gpu-temp-path;
+                    tint: Theme.violet;
+                }
+                Divider { }
+                Sparkline {
+                    title: @tr("CPU load");
+                    value: Kestrel.cpu-load;
+                    path: Kestrel.cpu-load-path;
+                    tint: #7ebcff;
                 }
             }
         }
-        HorizontalLayout {
-            spacing: 16px;
-            min-height: 364px;
+        if Kestrel.has-mode: VerticalLayout {
+            spacing: 10px;
+            HorizontalLayout {
+                height: 26px;
+                Text {
+                    text: @tr("Operating mode");
+                    horizontal-stretch: 1;
+                    font-size: 17px;
+                    font-weight: 600;
+                    color: Theme.text;
+                }
+                for mode[i] in Names.modes: Text {
+                    text: Kestrel.live-mode == mode ? @tr("Active · {}", root.mode-labels[i]) : "";
+                    color: Theme.accent;
+                    vertical-alignment: center;
+                    font-size: 14px;
+                }
+            }
+            GlassPanel {
+                height: 58px;
+                HorizontalLayout {
+                    spacing: 4px;
+                    padding: 5px;
+                    for mode[i] in Names.modes: ModeCard {
+                        text: root.mode-labels[i];
+                        icon: root.mode-icons[i];
+                        active: Kestrel.mode == mode;
+                        enabled: !Kestrel.applying;
+                        clicked => { Kestrel.set-mode(mode); }
+                    }
+                }
+            }
+        }
+        if Kestrel.has-fan-cpu || Kestrel.has-fan-gpu: fans := Rectangle {
+            min-height: root.stacked ? 456px : 218px;
+            max-height: root.stacked ? 620px : root.tall ? 390px : 318px;
             vertical-stretch: 1;
+            property <length> card-height: root.stacked ? (self.height - root.gap) / 2 : self.height;
+            property <length> card-width: root.stacked || !Kestrel.has-fan-cpu || !Kestrel.has-fan-gpu ? self.width : (self.width - root.gap) / 2;
             if Kestrel.has-fan-cpu: FanCard {
-                horizontal-stretch: 1;
+                x: 0px;
+                y: 0px;
+                width: fans.card-width;
+                height: fans.card-height;
                 fan: "cpu";
                 title: @tr("CPU fan");
+                tint: Theme.accent;
                 rpm: Kestrel.fan-cpu-rpm;
                 mode: Kestrel.fan-cpu-mode;
                 percent: Kestrel.fan-cpu-percent;
             }
             if Kestrel.has-fan-gpu: FanCard {
-                horizontal-stretch: 1;
+                x: parent.width - self.width;
+                y: parent.height - self.height;
+                width: fans.card-width;
+                height: fans.card-height;
                 fan: "gpu";
                 title: @tr("GPU fan");
+                tint: Theme.violet;
                 rpm: Kestrel.fan-gpu-rpm;
                 mode: Kestrel.fan-gpu-mode;
                 percent: Kestrel.fan-gpu-percent;
             }
-            GlassPanel {
-                horizontal-stretch: 1.3;
-                VerticalLayout {
-                    padding: 12px;
-                    spacing: 14px;
-                    Sparkline {
-                        vertical-stretch: 1;
-                        title: @tr("CPU");
-                        value: Kestrel.cpu-temp;
-                        path: Kestrel.cpu-temp-path;
-                    }
-                    Sparkline {
-                        vertical-stretch: 1;
-                        title: @tr("GPU");
-                        value: Kestrel.gpu-temp;
-                        path: Kestrel.gpu-temp-path;
-                        tint: Theme.violet;
-                    }
-                    Sparkline {
-                        vertical-stretch: 1;
-                        title: @tr("CPU load");
-                        value: Kestrel.cpu-load;
-                        path: Kestrel.cpu-load-path;
-                    }
+        }
+        if Kestrel.has-mode: HorizontalLayout {
+            height: 36px;
+            spacing: 12px;
+            NeonToggle {
+                label: @tr("Mode key skips Eco while charging");
+                checked: Kestrel.skip-eco;
+                toggled(on) => {
+                    Kestrel.skip-eco = on;
+                    Kestrel.set-skip-eco(on);
                 }
             }
+            Text {
+                horizontal-stretch: 1;
+                text: @tr("Mode key skips Eco while charging");
+                vertical-alignment: center;
+                color: Theme.text-2;
+            }
         }
-        if Kestrel.has-mode: GlassPanel {
-            height: 72px;
-            HorizontalLayout {
-                padding-left: 28px;
-                padding-right: 24px;
-                Text {
-                    horizontal-stretch: 1;
-                    text: @tr("Mode key skips Eco while charging");
-                    vertical-alignment: center;
-                    font-size: 18px;
-                    color: Theme.text;
-                }
-                NeonToggle {
-                    y: (parent.height - self.height) / 2;
-                    label: @tr("Mode key skips Eco while charging");
-                    checked: Kestrel.skip-eco;
-                    toggled(on) => {
-                        Kestrel.skip-eco = on;
-                        Kestrel.set-skip-eco(on);
-                    }
-                }
+        Rectangle { height: 1px; background: Theme.panel-border; }
+        HorizontalLayout {
+            spacing: 12px;
+            height: 44px;
+            Text {
+                horizontal-stretch: 1;
+                vertical-alignment: center;
+                text: Kestrel.applying ? @tr("Applying changes…") : Kestrel.pending ? @tr("Changes not applied")
+                    : Kestrel.modified ? @tr("Applied · Profile not saved") : @tr("No pending changes");
+                color: Kestrel.pending ? Theme.warn : Theme.text-2;
+            }
+            NeonButton {
+                text: @tr("Cancel");
+                enabled: Kestrel.pending && !Kestrel.applying;
+                clicked => { Kestrel.cancel-performance(); }
+            }
+            NeonButton {
+                text: @tr("Apply");
+                primary: true;
+                enabled: Kestrel.pending && !Kestrel.applying;
+                clicked => { Kestrel.apply-performance(); }
             }
         }
     }

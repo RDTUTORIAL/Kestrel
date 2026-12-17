@@ -29,6 +29,7 @@ pub struct KeyDef {
     pub scope: Scope,
 }
 
+pub const FAN_KEYS: [&str; 2] = ["fan.cpu", "fan.gpu"];
 pub const KBD_EFFECTS: &[&str] =
     &["static", "breathing", "neon", "wave", "shifting", "zoom", "meteor", "twinkling"];
 pub const DIRECTIONS: &[&str] = &["right", "left", "up", "down"];
@@ -114,7 +115,23 @@ pub fn validate_settings(settings: &Settings, scope: Option<Scope>) -> Result<Se
         }
         out.insert(k.clone(), v);
     }
+    if scope == Some(Scope::Profile) {
+        normalize_profile_fans(&mut out);
+    }
     Ok(out)
+}
+
+/// Preserve older profiles containing manual fan speeds in Quiet or Eco.
+/// Leave omitted keys and profiles without an explicit mode untouched.
+pub fn normalize_profile_fans(settings: &mut Settings) {
+    let mode = settings.get("mode").and_then(Value::as_str).and_then(Mode::from_name);
+    if mode.is_some_and(Mode::automatic_fans_only) {
+        for key in FAN_KEYS {
+            if let Some(value) = settings.get_mut(key) {
+                *value = Value::str("auto");
+            }
+        }
+    }
 }
 
 #[cfg(test)]

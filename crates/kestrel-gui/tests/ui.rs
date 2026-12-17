@@ -85,6 +85,14 @@ async fn click(app: &App, label: &str) {
     target.single_click(PointerEventButton::Left).await;
 }
 
+fn enabled(app: &App, label: &str) -> bool {
+    ElementHandle::find_by_accessible_label(app, label)
+        .next()
+        .unwrap_or_else(|| panic!("missing {label}"))
+        .accessible_enabled()
+        == Some(true)
+}
+
 // Slint's testing event loop can only be initialized once per process.
 #[test]
 fn controls_and_daemon_stay_in_sync() {
@@ -101,21 +109,87 @@ fn controls_and_daemon_stay_in_sync() {
         app.show().unwrap();
 
         wait_for("initial profile", || checked(&app, "Balanced")).await;
+        assert!(!enabled(&app, "Apply"));
         click(&app, "Turbo").await;
-        wait_for("Turbo mode", || sys.get(MODE) == "performance").await;
-
         click(&app, "CPU fan Max").await;
-        wait_for("maximum CPU fan speed", || {
-            sys.get("sys/class/hwmon/hwmon4/pwm1") == "255"
+        assert!(enabled(&app, "Apply"));
+        assert!(!enabled(&app, "Save profile"));
+        assert_eq!(sys.get(MODE), "balanced");
+        click(&app, "Cancel").await;
+        assert!(!enabled(&app, "Apply"));
+        assert!(checked(&app, "Balanced") && checked(&app, "CPU fan Auto"));
+
+        click(&app, "Turbo").await;
+        click(&app, "CPU fan Max").await;
+        click(&app, "Apply").await;
+        wait_for("confirmed Turbo and Max", || {
+            sys.get(MODE) == "performance"
+                && sys.get("sys/class/hwmon/hwmon4/pwm1") == "255"
                 && sys.get("sys/class/hwmon/hwmon4/pwm1_enable") == "1"
+                && !enabled(&app, "Cancel")
+                && !enabled(&app, "Apply")
+                && enabled(&app, "Save profile")
         })
         .await;
 
         click(&app, "CPU fan Manual").await;
-        wait_for("manual fan after Max", || {
-            sys.get("sys/class/hwmon/hwmon4/pwm1") == "128" && checked(&app, "CPU fan Manual")
+        click(&app, "GPU fan Manual").await;
+        for (label, fraction) in [("CPU fan speed", 0.15), ("GPU fan speed", 0.6)] {
+            let slider = ElementHandle::find_by_accessible_label(&app, label).next().unwrap();
+            let origin = slider.absolute_position();
+            let size = slider.size();
+            let target =
+                slint::LogicalPosition::new(origin.x + size.width * fraction, origin.y + size.height / 2.);
+            slider.drag(target, PointerEventButton::Left).await;
+        }
+        // Cross a sensor refresh and check that it neither applies nor erases the draft.
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        slint::Timer::single_shot(Duration::from_millis(1200), move || tx.send(()).unwrap());
+        rx.await.unwrap();
+        assert_eq!(sys.get("sys/class/hwmon/hwmon4/pwm1"), "255");
+        assert_eq!(sys.get("sys/class/hwmon/hwmon4/pwm2_enable"), "2");
+        click(&app, "Apply").await;
+        wait_for("CPU below 50% and GPU above 50%", || {
+            let cpu: u8 = sys.get("sys/class/hwmon/hwmon4/pwm1").parse().unwrap();
+            let gpu: u8 = sys.get("sys/class/hwmon/hwmon4/pwm2").parse().unwrap();
+            (1..128).contains(&cpu)
+                && (129..255).contains(&gpu)
+                && checked(&app, "CPU fan Manual")
+                && checked(&app, "GPU fan Manual")
+                && enabled(&app, "Save profile")
         })
         .await;
+
+        click(&app, "Save profile").await;
+        wait_for("confirmed speeds saved only to daily", || {
+            let Some(config) = kestrel_core::Config::load(&sys.root().join("kestrel.toml")).unwrap() else {
+                return false;
+            };
+            let daily = &config.profiles["daily"];
+            daily.get("mode").and_then(kestrel_core::Value::as_str) == Some("turbo")
+                && daily.get("fan.cpu").and_then(kestrel_core::Value::as_int).is_some_and(|p| p < 50)
+                && daily.get("fan.gpu").and_then(kestrel_core::Value::as_int).is_some_and(|p| p > 50)
+                && config.profiles["studio"]["mode"].as_str() == Some("quiet")
+                && !app.global::<Kestrel>().get_modified()
+        })
+        .await;
+        for mode in ["Eco", "Quiet"] {
+            click(&app, mode).await;
+            assert!(checked(&app, "CPU fan Auto") && checked(&app, "GPU fan Auto"));
+            assert!(!enabled(&app, "CPU fan Max") && !enabled(&app, "GPU fan Manual"));
+            click(&app, "CPU fan Max").await;
+            assert!(checked(&app, "CPU fan Auto"));
+            assert_eq!(sys.get(MODE), "performance");
+        }
+        click(&app, "Apply").await;
+        wait_for("Quiet leaves both fans with firmware", || {
+            sys.get(MODE) == "quiet"
+                && sys.get("sys/class/hwmon/hwmon4/pwm1_enable") == "2"
+                && sys.get("sys/class/hwmon/hwmon4/pwm2_enable") == "2"
+                && enabled(&app, "Save profile")
+        })
+        .await;
+
         click(&app, "Keyboard").await;
         let all = ElementHandle::find_by_accessible_label(&app, "Apply to all zones").next().unwrap();
         assert_eq!(all.accessible_enabled(), Some(false), "unknown colours cannot be copied");
@@ -166,8 +240,14 @@ fn controls_and_daemon_stay_in_sync() {
 
         click(&app, "Performance").await;
         assert!(checked(&app, "Quiet"));
+        click(&app, "Turbo").await;
+        click(&app, "GPU fan Max").await;
+        assert!(enabled(&app, "Apply"));
         sys.set(MODE, "balanced");
-        wait_for("external mode change", || checked(&app, "Balanced") && !checked(&app, "Quiet")).await;
+        wait_for("external mode change", || {
+            checked(&app, "Balanced") && !checked(&app, "Quiet") && !enabled(&app, "Apply")
+        })
+        .await;
 
         // NameOwnerChanged must work even while periodic refresh is paused.
         drop(timer);
@@ -185,6 +265,7 @@ fn controls_and_daemon_stay_in_sync() {
         click(&app, "Retry").await;
         wait_for("reloaded studio profile", || checked(&app, "Quiet")).await;
         click(&app, "Turbo").await;
+        click(&app, "Apply").await;
         wait_for("write after reconnect", || sys.get(MODE) == "performance").await;
         slint::quit_event_loop().unwrap();
     })

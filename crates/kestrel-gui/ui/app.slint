@@ -23,7 +23,7 @@ export component App inherits Window {
     icon: @image-url("assets/emblem.svg");
     preferred-width: 1280px;
     preferred-height: 800px;
-    min-width: 1100px;
+    min-width: 900px;
     min-height: 700px;
     background: Theme.bg;
     default-font-family: Theme.body;
@@ -36,23 +36,12 @@ export component App inherits Window {
         Kestrel.has-charge-limit || Kestrel.has-usb-floor,
         true,
     ];
+    // Keep the controls within comfortable reach on very wide desktops.
+    property <length> inset: root.width < 1100px ? 18px : max(28px, (root.width - 196px - 1280px) / 2);
     // The page on screen: the chosen one, or Profiles if that one is hidden.
     property <int> page: root.shown[Ui.page] ? Ui.page : 4;
     property <[string]> titles: [@tr("Performance"), @tr("Keyboard"), @tr("Logo"), @tr("Battery"), @tr("Profiles")];
     property <string> status: (Kestrel.on-ac ? @tr("AC") : @tr("Battery")) + (Kestrel.battery-percent >= 0 ? " · " + Kestrel.battery-percent + "%" : "") + (Kestrel.has-charge-limit ? " · " + @tr("limit {}%", Kestrel.charge-limit) : "");
-
-    // Background: hexagon grid and a vignette.
-    Image {
-        width: parent.width;
-        height: parent.height;
-        source: @image-url("assets/hex.svg");
-        horizontal-tiling: repeat;
-        vertical-tiling: repeat;
-        opacity: 0.045;
-    }
-    Rectangle {
-        background: @radial-gradient(circle, transparent 0%, transparent 55%, #000000a0 100%);
-    }
 
     if !Kestrel.connected: OfflinePage { }
 
@@ -73,8 +62,8 @@ export component App inherits Window {
             }
         }
         VerticalLayout {
-            padding-left: root.width < 1100px ? 10px : 24px;
-            padding-right: root.width < 1100px ? 10px : 24px;
+            padding-left: root.inset;
+            padding-right: root.inset;
             TopBar {
                 title: root.titles[root.page];
                 profile: Kestrel.active-profile;
@@ -91,13 +80,13 @@ export component App inherits Window {
                 property <int> current-page: root.page;
                 changed current-page => { self.content-y = 0px; }
                 vertical-stretch: 1;
-                content-height: max(self.height, content.preferred-height + 24px);
+                content-height: max(self.height, content.preferred-height);
                 content := VerticalLayout {
                     width: scroll.width;
-                    padding-top: 12px;
-                    padding-bottom: 24px;
-                    height: max(scroll.height, self.preferred-height);
-                    if root.page == 0: PerformancePage { }
+                    padding-top: 4px;
+                    padding-bottom: 16px;
+                    height: max(root.page == 0 ? scroll.height : min(scroll.height, 740px), self.preferred-height);
+                    if root.page == 0: PerformancePage { tall: root.height >= 960px; }
                     if root.page == 1: KeyboardPage { }
                     if root.page == 2: LogoPage { }
                     if root.page == 3: BatteryPage { }

@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The only layer that knows both the Slint controls and the daemon protocol.
-use std::{path::Path, time::Duration};
+use std::{
+    path::Path,
+    sync::{Arc, Mutex},
+    time::Duration,
+};
 
 use kestrel_core::{
     Rgb, Settings, Value,
@@ -13,6 +17,7 @@ use tokio::sync::mpsc::UnboundedSender;
 use crate::{
     App, Kestrel, ProfileView, ToastView, Ui, ZoneView,
     bridge::{self, Bus, Command, Event, RuleValue},
+    performance::Performance,
     snapshot::{self, FanMode, Snapshot, ZONES},
     telemetry::Telemetry,
 };
@@ -48,6 +53,20 @@ fn profiles(k: &Kestrel<'_>, s: &Snapshot) {
     k.set_rule_choices(VecModel::from_slice(&names));
 }
 
+fn render_performance(k: &Kestrel<'_>, p: &Performance) {
+    k.set_live_mode(p.live_mode().into());
+    k.set_mode(p.mode().into());
+    k.set_fans_locked(p.locked());
+    k.set_pending(p.pending());
+    k.set_applying(p.applying);
+    let (cpu, cpu_percent) = p.fan("fan.cpu");
+    let (gpu, gpu_percent) = p.fan("fan.gpu");
+    k.set_fan_cpu_mode(cpu as i32);
+    k.set_fan_cpu_percent(cpu_percent as i32);
+    k.set_fan_gpu_mode(gpu as i32);
+    k.set_fan_gpu_percent(gpu_percent as i32);
+}
+
 fn render(k: &Kestrel<'_>, s: &Snapshot) {
     k.set_has_mode(s.has("mode"));
     k.set_has_fan_cpu(s.has("fan.cpu"));
@@ -70,16 +89,9 @@ fn render(k: &Kestrel<'_>, s: &Snapshot) {
     k.set_modified(s.modified);
     k.set_config_error(s.config_error.as_str().into());
     k.set_skip_eco(s.rules.skip_eco_on_ac);
-    k.set_mode(s.text("mode").unwrap_or_default().into());
     let int = |key| s.int(key).unwrap_or_default() as i32;
     let choice = |key, list: &[&str]| list.iter().position(|v| Some(*v) == s.text(key)).unwrap_or(0) as i32;
-    let (cpu, cpu_percent) = snapshot::fan_view(s.state.get("fan.cpu"));
-    let (gpu, gpu_percent) = snapshot::fan_view(s.state.get("fan.gpu"));
-    k.set_fan_cpu_mode(cpu as i32);
-    k.set_fan_cpu_percent(cpu_percent as i32);
     k.set_fan_cpu_rpm(s.int("fan.cpu.rpm").unwrap_or(-1) as i32);
-    k.set_fan_gpu_mode(gpu as i32);
-    k.set_fan_gpu_percent(gpu_percent as i32);
     k.set_fan_gpu_rpm(s.int("fan.gpu.rpm").unwrap_or(-1) as i32);
     k.set_kbd_brightness(int("kbd.brightness"));
     k.set_kbd_speed(int("kbd.speed"));
@@ -119,12 +131,25 @@ fn sample(k: &Kestrel<'_>, sensors: &mut Telemetry) {
     k.set_battery_status(reading.battery.map(|b| b.status).unwrap_or_default().into());
 }
 
-fn handle(app: &App, event: Event) {
+fn handle(app: &App, event: Event, performance: &Mutex<Performance>) {
     let k = app.global::<Kestrel>();
     let toast = match event {
-        Event::Snapshot(s) => return render(&k, &s),
+        Event::Snapshot(s, refresh) => {
+            let mut p = performance.lock().unwrap();
+            let stale = p.refresh(&s, refresh);
+            render_performance(&k, &p);
+            drop(p);
+            render(&k, &s);
+            if !stale {
+                return;
+            }
+            ToastView { kind: 3, ..Default::default() }
+        }
         Event::Disconnected(reason) => {
             app.global::<Ui>().set_dialog(0);
+            let mut p = performance.lock().unwrap();
+            *p = Performance::default();
+            render_performance(&k, &p);
             k.set_connected(false);
             k.set_offline_reason(reason.into());
             return;
@@ -168,7 +193,7 @@ fn change_color(app: &App, key: &str, c: Color) {
     }
 }
 
-fn callbacks(app: &App, tx: UnboundedSender<Command>) {
+fn callbacks(app: &App, tx: UnboundedSender<Command>, performance: &Arc<Mutex<Performance>>) {
     let k = app.global::<Kestrel>();
     let sender = || {
         let tx = tx.clone();
@@ -176,12 +201,33 @@ fn callbacks(app: &App, tx: UnboundedSender<Command>) {
             let _ = tx.send(cmd);
         }
     };
+    let editor = || {
+        let weak = app.as_weak();
+        let performance = performance.clone();
+        move |edit: &dyn Fn(&mut Performance)| {
+            if let Some(app) = weak.upgrade() {
+                let mut p = performance.lock().unwrap();
+                edit(&mut p);
+                render_performance(&app.global::<Kestrel>(), &p);
+            }
+        }
+    };
+    let update = editor();
+    k.on_set_mode(move |mode| update(&|p| p.set_mode(&mode)));
+    let update = editor();
+    k.on_set_fan(move |fan, index, percent| {
+        update(&|p| p.set_fan(&fan, FanMode::from_index(index), percent.into()));
+    });
+    let update = editor();
+    k.on_cancel_performance(move || update(&Performance::cancel));
+    let update = editor();
     let send = sender();
-    k.on_set_mode(move |mode| send(edit("mode", Value::str(mode.as_str()), true)));
-    let send = sender();
-    k.on_set_fan(move |fan, index, percent, done| {
-        let v = snapshot::fan_value(FanMode::from_index(index), percent.into());
-        send(edit(&format!("fan.{fan}"), v, done));
+    k.on_apply_performance(move || {
+        update(&|p| {
+            if let Some(apply) = p.apply() {
+                send(Command::ApplyPerformance(apply));
+            }
+        });
     });
     let send = sender();
     k.on_set_int(move |key, value, done| send(edit(&key, Value::Int(value.into()), done)));
@@ -212,9 +258,18 @@ fn callbacks(app: &App, tx: UnboundedSender<Command>) {
     k.on_set_rule(move |key, name| {
         send(Command::SetRule(key.to_string(), RuleValue::Name(name.to_string())))
     });
-    let send = sender();
+    let profile_sender = || {
+        let performance = performance.clone();
+        let send = sender();
+        move |cmd| {
+            if !performance.lock().unwrap().pending() {
+                send(cmd);
+            }
+        }
+    };
+    let send = profile_sender();
     k.on_apply_profile(move |name| send(Command::ApplyProfile(name.to_string())));
-    let send = sender();
+    let send = profile_sender();
     k.on_save_profile(move |name| send(Command::SaveProfile(name.to_string())));
     let send = sender();
     k.on_delete_profile(move |name| send(Command::DeleteProfile(name.to_string())));
@@ -227,10 +282,13 @@ fn callbacks(app: &App, tx: UnboundedSender<Command>) {
 /// Connect the window to the daemon. Keep the returned sensor timer alive while the window is open.
 pub fn attach(app: &App, bus_address: Option<String>, root: &Path) -> Timer {
     let weak = app.as_weak();
+    let performance = Arc::<Mutex<Performance>>::default();
+    let state = performance.clone();
     let tx = bridge::spawn(bus_address.map_or(Bus::System, Bus::Address), move |event| {
-        let _ = weak.upgrade_in_event_loop(move |app| handle(&app, event));
+        let state = state.clone();
+        let _ = weak.upgrade_in_event_loop(move |app| handle(&app, event, &state));
     });
-    callbacks(app, tx.clone());
+    callbacks(app, tx.clone(), &performance);
     let timer = Timer::default();
     let weak = app.as_weak();
     let mut sensors = Telemetry::new(Hw::new(root));
@@ -251,16 +309,73 @@ mod tests {
     use slint::ComponentHandle;
 
     #[test]
-    fn starts_offline_until_the_daemon_answers() {
+    fn performance_controls_stay_local_until_apply() {
         i_slint_backend_testing::init_integration_test_with_system_time();
         let app = App::new().unwrap();
         let _timer = attach(&app, Some("unix:path=/nonexistent/kestrel".into()), Path::new("/nonexistent"));
         let k = app.global::<Kestrel>();
         assert!(!k.get_connected());
+        let performance = Arc::<Mutex<Performance>>::default();
+        let refresh = |s: &Snapshot| {
+            handle(
+                &app,
+                Event::Snapshot(Box::new(s.clone()), crate::performance::Refresh::Poll),
+                &performance,
+            )
+        };
         let mut snap = Snapshot::default();
         snap.state.insert("fan.gpu.rpm".into(), Value::Int(0));
-        render(&k, &snap);
+        refresh(&snap);
         assert_eq!(k.get_fan_cpu_rpm(), -1, "sensor missing");
         assert_eq!(k.get_fan_gpu_rpm(), 0, "fan stopped");
+
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        callbacks(&app, tx, &performance);
+        snap.capabilities = vec!["mode".into(), "fan.cpu".into()];
+        snap.state.insert("mode".into(), Value::str("balanced"));
+        snap.state.insert("fan.cpu".into(), Value::str("auto"));
+        refresh(&snap);
+        k.invoke_set_mode("turbo".into());
+        k.invoke_set_fan("cpu".into(), 1, 34);
+        k.invoke_set_fan("cpu".into(), 1, 70);
+        k.invoke_apply_profile("studio".into());
+        k.invoke_save_profile("daily".into());
+        assert!(rx.is_empty(), "edits stay local and block profile changes");
+        snap.state.insert("fan.cpu.rpm".into(), Value::Int(2100));
+        refresh(&snap);
+        assert_eq!(k.get_fan_cpu_rpm(), 2100);
+        assert_eq!(k.get_mode(), "turbo");
+        assert_eq!(k.get_fan_cpu_percent(), 70);
+        k.invoke_set_int("kbd.brightness".into(), 45, true);
+        assert_eq!(rx.try_recv(), Ok(edit("kbd.brightness", Value::Int(45), true)));
+        assert_eq!(k.get_live_mode(), "balanced");
+        k.invoke_apply_performance();
+        k.invoke_apply_performance();
+        assert!(k.get_applying());
+        let Command::ApplyPerformance(apply) = rx.try_recv().unwrap() else { panic!("expected Apply") };
+        assert_eq!(
+            apply.settings,
+            Settings::from([("mode".into(), Value::str("turbo")), ("fan.cpu".into(), Value::Int(70)),])
+        );
+        assert!(rx.is_empty());
+        handle(&app, Event::SettingFailed("fan.cpu".into(), "denied".into()), &performance);
+        snap.state.insert("mode".into(), Value::str("turbo"));
+        handle(
+            &app,
+            Event::Snapshot(Box::new(snap.clone()), crate::performance::Refresh::Applied),
+            &performance,
+        );
+        assert_eq!(k.get_toasts().row_data(0).unwrap().key, "fan.cpu");
+        assert!(!k.get_applying());
+        assert!(k.get_pending());
+        k.invoke_cancel_performance();
+        assert_eq!(k.get_mode(), "turbo");
+        assert_eq!(k.get_fan_cpu_mode(), 0);
+        assert!(!k.get_pending());
+        k.invoke_set_mode("balanced".into());
+        snap.active_profile = "studio".into();
+        refresh(&snap);
+        assert!(!k.get_pending());
+        assert_eq!(k.get_toasts().row_data(1).map(|t| t.kind), Some(3));
     }
 }

@@ -19,7 +19,7 @@ export struct ProfileView {
 }
 
 export struct ToastView {
-    // 0: a setting was not applied (key, message); 1: not allowed; 2: other error (message).
+    // 0: a setting was not applied (key, message); 1: not allowed; 2: other error (message), 3: external change.
     kind: int,
     key: string,
     message: string,
@@ -51,7 +51,14 @@ export global Kestrel {
     in property <bool> modified;
     in property <bool> on-ac;
 
-    // Performance
+    // Performance. Sensor data and live-mode stay current while editing.
+    in property <string> live-mode;
+    in property <bool> fans-locked;
+    in property <bool> pending;
+    in property <bool> applying;
+    out property <bool> profile-busy: pending || applying;
+    callback apply-performance();
+    callback cancel-performance();
     in-out property <string> mode;
     // Fan switch: 0 auto, 1 manual, 2 max.
     in-out property <int> fan-cpu-mode;
@@ -110,8 +117,8 @@ export global Kestrel {
     in property <[ToastView]> toasts;
 
     callback set-mode(string);
-    // Fan "cpu" or "gpu", switch position, percentage, and whether the edit is finished.
-    callback set-fan(string, int, int, bool);
+    // Fan "cpu" or "gpu", switch position and percentage.
+    callback set-fan(string, int, int);
     // Key, value, and whether the edit is finished (false while a slider moves).
     callback set-int(string, int, bool);
     callback set-text(string, string);

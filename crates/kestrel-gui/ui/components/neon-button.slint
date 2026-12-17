@@ -5,7 +5,6 @@ import { Theme } from "../theme.slint";
 export component NeonButton inherits Rectangle {
     in property <string> text;
     in property <bool> enabled: true;
-    // Filled with a cyan tint and glowing, for the main action.
     in property <bool> in-dialog: false;
     in property <bool> primary: false;
     in property <bool> danger: false;
@@ -17,11 +16,12 @@ export component NeonButton inherits Rectangle {
     min-height: 36px;
     min-width: max(88px, label.preferred-width + 32px);
     border-radius: 8px;
-    border-width: 1.5px;
-    border-color: root.tone;
-    background: !root.enabled ? transparent : touch.pressed ? root.tone.with-alpha(0.3) : touch.has-hover || root.primary ? root.tone.with-alpha(0.14) : transparent;
-    drop-shadow-color: root.enabled && (root.primary || touch.has-hover) ? root.tone.with-alpha(0.45) : transparent;
-    drop-shadow-blur: 14px;
+    property <bool> filled: root.primary && root.enabled;
+    border-width: 1px;
+    border-color: root.enabled && (root.primary || root.danger || touch.has-hover) ? root.tone : Theme.panel-border;
+    background: !root.enabled ? Theme.panel : root.filled ? (touch.pressed ? root.tone.darker(0.2) : touch.has-hover ? root.tone.brighter(0.12) : root.tone)
+        : touch.pressed ? Theme.track : touch.has-hover ? Theme.panel-border : Theme.panel-solid;
+    animate background { duration: 100ms; easing: ease-out; }
     accessible-role: button;
     accessible-label: root.text;
     accessible-enabled: root.enabled;
@@ -33,12 +33,10 @@ export component NeonButton inherits Rectangle {
     }
 
     label := Text {
-        text: root.text.to-uppercase();
-        font-family: Theme.heading;
-        font-weight: 700;
-        font-size: 16px;
-        letter-spacing: 1.5px;
-        color: root.enabled ? (root.danger ? Theme.error : Theme.text) : Theme.text-3;
+        text: root.text;
+        font-weight: 600;
+        font-size: 14px;
+        color: root.filled ? Theme.bg : root.enabled ? (root.danger ? Theme.error : Theme.text) : Theme.text-3;
     }
 
     touch := ActionArea {

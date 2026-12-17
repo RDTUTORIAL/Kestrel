@@ -13,11 +13,11 @@ export component Segmented inherits Rectangle {
     callback selected(int);
 
     height: 38px;
-    border-radius: 19px;
+    border-radius: 10px;
     border-width: 1px;
     border-color: Theme.panel-border;
     background: Theme.well;
-    opacity: root.enabled ? 1 : 0.4;
+    opacity: root.enabled ? 1 : 0.75;
 
     HorizontalLayout {
         padding: 3px;
@@ -26,12 +26,9 @@ export component Segmented inherits Rectangle {
             property <bool> on: i == root.current;
             horizontal-stretch: 1;
             min-width: t.preferred-width + 12px;
-            border-radius: 16px;
-            border-width: self.on ? 1.5px : 0px;
-            border-color: Theme.accent;
-            background: self.on ? Theme.accent.with-alpha(0.16) : ta.has-hover && root.enabled ? Theme.accent.with-alpha(0.06) : transparent;
-            drop-shadow-color: self.on ? Theme.glow : transparent;
-            drop-shadow-blur: 10px;
+            border-radius: 7px;
+            background: self.on ? Theme.track : ta.has-hover && root.enabled ? Theme.panel-solid : transparent;
+            animate background { duration: 110ms; easing: ease-out; }
             accessible-role: button;
             accessible-label: root.label + " " + l;
             accessible-checkable: true;
@@ -43,11 +40,9 @@ export component Segmented inherits Rectangle {
                 }
             }
             t := Text {
-                text: l.to-uppercase();
-                font-family: Theme.heading;
-                font-weight: 700;
-                font-size: root.labels.length == 4 ? 14px : 15px;
-                letter-spacing: 1px;
+                text: l;
+                font-weight: 600;
+                font-size: 14px;
                 color: parent.on ? Theme.text : Theme.text-2;
             }
             ta := ActionArea {

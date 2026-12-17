@@ -31,7 +31,8 @@ export component Toasts {
                     wrap: word-wrap;
                     color: Theme.text;
                     font-size: 14px;
-                    text: t.kind == 0 ? @tr("Could not set {}: {}", t.key, t.message) : t.kind == 1 ? @tr("Not allowed: this session cannot change settings") : t.message;
+                    text: t.kind == 3 ? @tr("Mode or profile changed. Pending performance edits were cleared.")
+                        : t.kind == 0 ? @tr("Could not set {}: {}", t.key, t.message) : t.kind == 1 ? @tr("Not allowed: this session cannot change settings") : t.message;
                 }
             }
         }

@@ -14,6 +14,7 @@ use tokio::time::{Instant, sleep, sleep_until};
 use zbus::Connection;
 use zbus::zvariant::Value as ZValue;
 
+use crate::performance::{Apply, Refresh};
 use crate::snapshot::{RuleView, Snapshot};
 
 /// Slider and colour edits are sent once input has paused this long.
@@ -35,6 +36,7 @@ pub enum Command {
     Set(Settings),
     /// Send after `DEBOUNCE` without further edits; later values replace earlier ones.
     SetSoon(Settings),
+    ApplyPerformance(Apply),
     ApplyProfile(String),
     SaveProfile(String),
     DeleteProfile(String),
@@ -54,7 +56,7 @@ pub enum RuleValue {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Event {
-    Snapshot(Box<Snapshot>),
+    Snapshot(Box<Snapshot>, Refresh),
     /// kestreld cannot be reached; the text says why.
     Disconnected(String),
     /// A setting was not applied: key and the daemon's report.
@@ -193,8 +195,9 @@ async fn session(
     let mut profiles = Vec::new();
     let mut written_zones = [false; 4];
     let initial = read(&proxy, &mut profiles, true, written_zones).await.map_err(gone)?;
-    on_event(Event::Snapshot(Box::new(initial)));
+    on_event(Event::Snapshot(Box::new(initial), Refresh::Poll));
     let mut debounce = Debouncer::default();
+    let mut refresh = Refresh::Poll;
     loop {
         let mut full = tokio::select! {
             _ = owners.next() => return Err(String::new()),
@@ -226,7 +229,20 @@ async fn session(
                         if let Some(s) = debounce.take_all() {
                             call(on_event, set(&proxy, &s, &mut written_zones).await)?;
                         }
-                        call(on_event, command(&proxy, other).await)?;
+                        if let Command::ApplyPerformance(apply) = other {
+                            // Another client may have changed the running profile or mode
+                            // while this command was queued. Never intentionally overwrite it.
+                            if proxy.active_profile().await.map_err(gone)? != apply.profile
+                                || proxy.mode().await.map_err(gone)? != apply.mode
+                            {
+                                refresh = Refresh::Stale;
+                            } else {
+                                call(on_event, set(&proxy, &apply.settings, &mut written_zones).await)?;
+                                refresh = Refresh::Applied;
+                            }
+                        } else {
+                            call(on_event, command(&proxy, other).await)?;
+                        }
                         true
                     }
                 }
@@ -240,7 +256,7 @@ async fn session(
         // Don't overwrite a drag with the pre-edit state. Always reconcile on completion,
         // including a refused write where the daemon returned the previous values.
         if debounce.deadline().is_none() && rx.is_empty() {
-            on_event(Event::Snapshot(Box::new(snap)));
+            on_event(Event::Snapshot(Box::new(snap), std::mem::take(&mut refresh)));
         }
     }
 }
@@ -291,7 +307,9 @@ async fn set(proxy: &DaemonProxy<'_>, s: &Settings, written: &mut [bool; 4]) -> 
 async fn command(proxy: &DaemonProxy<'_>, cmd: Command) -> zbus::Result<Failures> {
     let none = |r: zbus::Result<()>| r.map(|()| Failures::new());
     match cmd {
-        Command::Set(_) | Command::SetSoon(_) | Command::Refresh => unreachable!("handled by session"),
+        Command::Set(_) | Command::SetSoon(_) | Command::ApplyPerformance(_) | Command::Refresh => {
+            unreachable!("handled by session")
+        }
         Command::ApplyProfile(n) => proxy.apply_profile(&n).await.map(failures),
         Command::SaveProfile(n) => none(proxy.save_profile(&n).await),
         Command::DeleteProfile(n) => none(proxy.delete_profile(&n).await),

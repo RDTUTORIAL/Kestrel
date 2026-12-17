@@ -1,89 +1,42 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { RingSegment } from "ring-segment.slint";
 import { Theme } from "../theme.slint";
 
-// A segmented 270° ring from 0 to `full` rpm, cyan to violet, with the
-// reading in the middle.
+// The fan artwork identifies each channel without assuming a maximum RPM.
 export component FanGauge {
     in property <string> title;
     in property <int> rpm;
-    in property <int> full: 8000;
-
-    property <int> segments: 40;
-    property <int> lit: round(clamp(root.rpm / root.full, 0, 1) * root.segments);
-    // Each segment spans 6.75°, drawn 5.2° wide, starting at 135° (lower left).
-    property <float> step: 270 / root.segments;
-
-    min-width: 220px;
-    min-height: 220px;
-    preferred-width: 260px;
-    preferred-height: 260px;
+    in property <color> tint;
     accessible-role: text;
     accessible-label: root.title;
     accessible-value: root.rpm < 0 ? "—" : root.rpm + " rpm";
 
-    Rectangle {
-        width: min(parent.width, parent.height);
-        height: self.width;
-        for i in root.segments: RingSegment {
-            inner: 40;
-            start: (135 + i * root.step) * 1deg;
-            end: (135 + i * root.step + root.step * 0.77) * 1deg;
-            width: parent.width;
-            height: parent.height;
-            fill: i < root.lit ? Theme.accent.mix(Theme.violet, 1 - i / root.segments) : Theme.track;
-        }
-        // Inner dial.
-        Rectangle {
-            width: parent.width * 0.74;
-            height: self.width;
-            border-radius: self.width / 2;
-            border-width: 1px;
-            border-color: Theme.accent.with-alpha(0.25);
-            background: @radial-gradient(circle, #0e1821 0%, #0a0f14 100%);
-            VerticalLayout {
-                x: 0px;
-                width: parent.width;
-                alignment: center;
-                spacing: 4px;
-                Image {
-                    height: 30px;
-                    source: @image-url("../assets/icons/fan.svg");
-                    colorize: Theme.accent;
-                }
-                Text {
-                    text: root.title.to-uppercase();
-                    horizontal-alignment: center;
-                    font-family: Theme.heading;
-                    font-weight: 700;
-                    font-size: 18px;
-                    letter-spacing: 1.5px;
-                    color: Theme.text;
-                }
-                Rectangle {
-                    height: 1px;
-                    width: parent.width * 0.5;
-                    x: parent.width * 0.25;
-                    background: Theme.accent.with-alpha(0.6);
-                }
-                Text {
-                    text: root.rpm < 0 ? "—" : "" + root.rpm;
-                    horizontal-alignment: center;
-                    font-family: Theme.mono;
-                    font-weight: 700;
-                    font-size: 40px;
-                    color: Theme.text;
-                }
-                Text {
-                    text: "RPM";
-                    horizontal-alignment: center;
-                    font-family: Theme.heading;
-                    font-weight: 600;
-                    font-size: 15px;
-                    letter-spacing: 1.5px;
-                    color: Theme.text-2;
-                }
+    VerticalLayout {
+        alignment: center;
+        spacing: 4px;
+        Text { text: root.title; font-size: 16px; font-weight: 600; color: root.tint; }
+        HorizontalLayout {
+            alignment: start;
+            spacing: 9px;
+            Text {
+                text: root.rpm < 0 ? "—" : "" + root.rpm;
+                font-size: root.width > 500px ? 46px : 36px;
+                font-weight: 600;
+                color: Theme.text;
+            }
+            Text {
+                text: "RPM";
+                vertical-alignment: center;
+                color: Theme.text-2;
+                font-size: 13px;
+                font-weight: 600;
             }
         }
+    }
+    Image {
+        x: parent.width - self.width;
+        height: min(parent.height, root.width > 500px ? 176px : 138px);
+        width: self.height;
+        source: @image-url("../assets/turbine.svg");
+        colorize: root.rpm <= 0 ? Theme.text-3 : root.tint;
     }
 }

@@ -2,7 +2,6 @@
 import { ActionArea } from "action-area.slint";
 import { Theme } from "../theme.slint";
 
-// One performance mode; the active card glows with a cyan-to-violet sheen.
 export component ModeCard inherits Rectangle {
     in property <string> text;
     in property <image> icon;
@@ -10,48 +9,39 @@ export component ModeCard inherits Rectangle {
     in property <bool> enabled: true;
     callback clicked;
 
-    min-height: 130px;
     horizontal-stretch: 1;
-    border-radius: Theme.radius;
-    border-width: root.active ? 2px : 1px;
-    border-color: root.active ? Theme.accent : touch.has-hover ? Theme.accent.with-alpha(0.5) : Theme.violet.with-alpha(0.35);
-    background: root.active ? @linear-gradient(135deg, #00e5ff38 0%, #0e141bf0 45%, #a855f747 100%) : @linear-gradient(180deg, #121a23e6 0%, #0e141bd9 100%);
-    drop-shadow-color: root.active ? Theme.glow : transparent;
-    drop-shadow-blur: Theme.glow-blur;
-    opacity: root.enabled ? 1 : 0.4;
+    border-radius: 10px;
+    border-width: 1px;
+    border-color: root.active ? Theme.accent.with-alpha(0.6) : transparent;
+    background: root.active ? #193b40 : touch.has-hover ? Theme.panel-border : transparent;
+    animate background { duration: 120ms; easing: ease-out; }
+    opacity: root.enabled ? 1 : 0.6;
     accessible-role: button;
     accessible-label: root.text;
     accessible-checkable: true;
     accessible-checked: root.active;
-    accessible-action-default => {
-        if root.enabled {
-            root.clicked();
-        }
-    }
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if root.enabled { root.clicked(); } }
 
-    VerticalLayout {
+    HorizontalLayout {
         alignment: center;
-        spacing: 14px;
+        spacing: 8px;
         Image {
-            height: 44px;
+            width: 21px;
             source: root.icon;
-            colorize: root.active ? Theme.accent : Theme.text;
+            colorize: root.active ? Theme.accent : Theme.text-2;
         }
         Text {
-            text: root.text.to-uppercase();
-            horizontal-alignment: center;
-            font-family: Theme.heading;
-            font-weight: 700;
-            font-size: 19px;
-            letter-spacing: 1.5px;
-            color: Theme.text;
+            text: root.text;
+            vertical-alignment: center;
+            font-weight: 600;
+            font-size: 14px;
+            color: root.active ? Theme.accent : Theme.text;
         }
     }
     touch := ActionArea {
         enabled: root.enabled;
         mouse-cursor: pointer;
-        clicked => {
-            root.clicked();
-        }
+        clicked => { root.clicked(); }
     }
 }

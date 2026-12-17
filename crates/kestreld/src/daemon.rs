@@ -9,13 +9,12 @@ use std::time::{Duration, Instant};
 use kestrel_core::apply::{self, Report};
 use kestrel_core::eco::eco_skip;
 use kestrel_core::hwmap;
-use kestrel_core::keys::{self, Scope};
+use kestrel_core::keys::{self, FAN_KEYS, Scope};
 use kestrel_core::{Config, Mode, Rules, Settings, State, Value};
 use kestrel_hw::Hw;
 use tracing::{info, warn};
 
 const OWN_WRITE_WINDOW: Duration = Duration::from_secs(1);
-const FAN_KEYS: [&str; 2] = ["fan.cpu", "fan.gpu"];
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Error {
@@ -103,7 +102,9 @@ impl Daemon {
             Ok(Some(c)) => g.config = c,
             Ok(None) => {
                 let mut c = Config::default();
-                c.profiles.insert("default".into(), hwmap::capture(&self.hw));
+                let mut profile = hwmap::capture(&self.hw);
+                keys::normalize_profile_fans(&mut profile);
+                c.profiles.insert("default".into(), profile);
                 c.active = Some("default".into());
                 info!("no configuration found; captured the current state as profile `default`");
                 if let Err(e) = c.save(&self.config_path) {
@@ -127,6 +128,8 @@ impl Daemon {
         let rule = if g.on_ac { g.config.rules.on_ac.clone() } else { g.config.rules.on_battery.clone() };
         if let Some(name) = rule.or_else(|| g.config.active.clone()) {
             let _ = self.apply_locked(&mut g, &name, false);
+        } else if g.last_mode.is_some_and(Mode::automatic_fans_only) {
+            self.reapply_fans(&mut g);
         }
     }
 
@@ -156,8 +159,38 @@ impl Daemon {
             .map_err(|e| Error::Failed(format!("could not write {}: {e}", self.config_path.display())))
     }
 
+    /// Apply the mode first. If the change fails, the mode still in effect
+    /// determines whether a manual speed may be written.
+    fn write_locked(&self, g: &mut Inner, mut settings: Settings) -> Report {
+        let mut report = Report::new();
+        if let Some(mode) = settings.remove("mode") {
+            report = self.write_and_record(g, &Settings::from([("mode".into(), mode)]));
+        }
+        if self.read_mode().or(g.last_mode).is_some_and(Mode::automatic_fans_only) {
+            for key in FAN_KEYS {
+                // Never replay an old manual speed, even if returning to auto fails.
+                g.live.remove(key);
+                if settings.contains_key(key) || hwmap::supported(&self.hw, key) {
+                    let requested = settings.insert(key.into(), Value::str("auto"));
+                    // A fan-only profile or a failed mode switch can leave the
+                    // requested speed unavailable in the running mode.
+                    if requested.is_some_and(|v| v.as_str() != Some("auto")) {
+                        report.insert(key.into(), "failed: current mode requires automatic fans".into());
+                    }
+                }
+            }
+        }
+        // Keep an actual device error in preference to a policy error.
+        for (key, outcome) in self.write_and_record(g, &settings) {
+            if outcome != "ok" || !report.contains_key(&key) {
+                report.insert(key, outcome);
+            }
+        }
+        report
+    }
+
     /// Writes settings and records what succeeded.
-    fn write_locked(&self, g: &mut Inner, settings: &Settings) -> Report {
+    fn write_and_record(&self, g: &mut Inner, settings: &Settings) -> Report {
         let report = apply::apply(&self.hw, settings);
         for (k, v) in settings {
             if report.get(k).is_some_and(|r| r == "ok") {
@@ -179,10 +212,10 @@ impl Daemon {
             .get(name)
             .cloned()
             .ok_or_else(|| Error::NotFound(format!("no profile named `{name}`")))?;
-        let report = self.write_locked(g, &profile);
+        let report = self.write_locked(g, profile);
         log_report(&format!("profile {name}"), &report);
         g.active_profile = name.to_string();
-        g.modified = false;
+        g.modified = !apply::all_ok(&report);
         if make_active && g.config.active.as_deref() != Some(name) {
             g.config.active = Some(name.to_string());
             if let Err(e) = self.save_config(g) {
@@ -198,12 +231,50 @@ impl Daemon {
         self.apply_locked(&mut g, name, true)
     }
 
+    /// Capture the target without holding the daemon lock across a polkit prompt.
+    pub fn performance_context(&self) -> (String, Option<Mode>) {
+        let g = self.lock();
+        (g.active_profile.clone(), self.read_mode())
+    }
+
     /// Live change. Profile keys mark the profile modified; battery keys are
     /// saved to the configuration.
     pub fn set(&self, settings: &Settings) -> Result<Report> {
+        self.set_checked(settings, None)
+    }
+
+    pub fn set_checked(
+        &self,
+        settings: &Settings,
+        expected: Option<(String, Option<Mode>)>,
+    ) -> Result<Report> {
         let valid = keys::validate_settings(settings, None).map_err(Error::InvalidValue)?;
         let mut g = self.lock();
-        let report = self.write_locked(&mut g, &valid);
+        if let Some((profile, mode)) = expected {
+            if profile != g.active_profile || mode != self.read_mode() {
+                return Err(Error::Failed("profile or mode changed during authorization".into()));
+            }
+        }
+        let report = if valid.contains_key("mode") || FAN_KEYS.iter().any(|k| valid.contains_key(*k)) {
+            let mode = valid
+                .get("mode")
+                .and_then(Value::as_str)
+                .and_then(Mode::from_name)
+                .or_else(|| self.read_mode())
+                .or(g.last_mode);
+            if mode.is_some_and(Mode::automatic_fans_only) {
+                for key in FAN_KEYS {
+                    if valid.get(key).is_some_and(|v| v.as_str() != Some("auto")) {
+                        return Err(Error::InvalidValue(format!(
+                            "`{key}` must be auto in Quiet or Eco mode"
+                        )));
+                    }
+                }
+            }
+            self.write_locked(&mut g, valid.clone())
+        } else {
+            self.write_and_record(&mut g, &valid)
+        };
         if valid.contains_key("mode") && report.get("mode").is_some_and(|r| r == "ok") {
             self.drop_holds(&mut g);
         }
@@ -397,11 +468,11 @@ impl Daemon {
     /// Called by the `platform_profile` watcher with the file's new value.
     pub fn platform_profile_changed(&self, value: &str) -> ModeEvent {
         let Some(new) = Mode::from_platform(value) else { return ModeEvent::Unchanged };
+        let mut g = self.lock();
         // A stale value: the watcher will send the current one.
         if self.hw.read(kestrel_hw::PLATFORM_PROFILE).is_ok_and(|cur| cur != value) {
             return ModeEvent::Unchanged;
         }
-        let mut g = self.lock();
         if g.last_mode == Some(new) {
             return ModeEvent::Unchanged;
         }
@@ -414,12 +485,20 @@ impl Daemon {
             info!("mode key reached eco on AC; skipping to {}", to.name());
             let mut s = Settings::new();
             s.insert("mode".into(), Value::str(to.name()));
-            self.write_locked(&mut g, &s);
-            self.reapply_fans(&mut g);
-            self.drop_holds(&mut g);
-            return ModeEvent::Skipped { to };
+            let report = self.write_locked(&mut g, s);
+            log_report("skip eco", &report);
+            if report.get("mode").is_some_and(|outcome| outcome == "ok") {
+                g.modified = true;
+                self.save_state(&g);
+                self.drop_holds(&mut g);
+                return ModeEvent::Skipped { to };
+            }
+            // Quiet was unavailable. Record the actual Eco selection below.
         }
         if !own {
+            // An intervening change invalidates our write even inside the
+            // notification window. A quick return must reset fans again.
+            g.own_written = None;
             g.modified = true;
             g.live.insert("mode".into(), Value::str(new.name()));
             if let Some(r) = hwmap::write_epp(&self.hw, new) {
@@ -435,26 +514,25 @@ impl Daemon {
     }
 
     fn reapply_fans(&self, g: &mut Inner) {
+        // In restricted modes write_locked supplies Auto. A cached speed
+        // from the previous mode is not a new manual request.
         let fans: Settings = FAN_KEYS
             .iter()
+            .filter(|_| !g.last_mode.is_some_and(Mode::automatic_fans_only))
             .filter_map(|k| g.live.get(*k).map(|v| (k.to_string(), v.clone())))
             .filter(|(_, v)| v.as_str() != Some("auto"))
             .collect();
-        if !fans.is_empty() {
-            log_report("fans after mode change", &self.write_locked(g, &fans));
-        }
+        log_report("fans after mode change", &self.write_locked(g, fans));
     }
 
     /// After resume: the driver restores lighting; restore mode, EPP and fans.
     pub fn resumed(&self) {
         let mut g = self.lock();
-        let s: Settings = ["mode", "fan.cpu", "fan.gpu"]
-            .iter()
-            .filter_map(|k| g.live.get(*k).map(|v| (k.to_string(), v.clone())))
+        let s: Settings = std::iter::once("mode")
+            .chain(FAN_KEYS)
+            .filter_map(|k| g.live.get(k).map(|v| (k.to_string(), v.clone())))
             .collect();
-        if !s.is_empty() {
-            log_report("resume", &self.write_locked(&mut g, &s));
-        }
+        log_report("resume", &self.write_locked(&mut g, s));
     }
 
     // power-profiles-daemon compatibility
@@ -496,7 +574,7 @@ impl Daemon {
         let before = g.last_mode;
         let mut s = Settings::new();
         s.insert("mode".into(), Value::str(mode.name()));
-        let report = self.write_locked(&mut g, &s);
+        let report = self.write_locked(&mut g, s);
         let outcome = report.get("mode").cloned().unwrap_or_default();
         if outcome != "ok" {
             return Err(Error::Failed(format!("cannot hold {profile}: {outcome}")));
@@ -546,7 +624,7 @@ impl Daemon {
         if let Some(m) = next {
             let mut s = Settings::new();
             s.insert("mode".into(), Value::str(m.name()));
-            self.write_locked(g, &s);
+            self.write_locked(g, s);
         }
     }
 
@@ -678,6 +756,188 @@ mode = "turbo"
         assert!(matches!(t.d.get_profile("mine"), Err(Error::NotFound(_))));
     }
 
+    const CPU_ENABLE: &str = "sys/class/hwmon/hwmon4/pwm1_enable";
+    const GPU_ENABLE: &str = "sys/class/hwmon/hwmon4/pwm2_enable";
+
+    fn assert_automatic(f: &FakeSysfs) {
+        assert_eq!(f.get(CPU_ENABLE), "2");
+        assert_eq!(f.get(GPU_ENABLE), "2");
+    }
+
+    #[test]
+    fn quiet_and_eco_force_both_fans_to_auto_and_restore_auto_on_resume() {
+        for mode in ["quiet", "eco"] {
+            let t = setup(Some(CFG));
+            t.d.set(&one("fan.gpu", Value::str("max"))).unwrap();
+            let report = t.d.set(&one("mode", Value::str(mode))).unwrap();
+            assert_automatic(&t.f);
+            assert_eq!(report["fan.cpu"], "ok");
+            assert_eq!(report["fan.gpu"], "ok");
+
+            t.f.set(CPU_ENABLE, "1");
+            t.f.set(GPU_ENABLE, "1");
+            t.d.resumed();
+            assert_automatic(&t.f);
+        }
+    }
+
+    #[test]
+    fn direct_fan_edits_use_requested_or_actual_mode() {
+        let t = setup(Some(CFG));
+        let mut s = one("mode", Value::str("quiet"));
+        s.insert("fan.cpu".into(), Value::Int(50));
+        assert!(matches!(t.d.set(&s), Err(Error::InvalidValue(_))));
+        assert_eq!(t.f.get(PLATFORM_PROFILE), "performance");
+
+        // A mode change can precede the watcher event.
+        t.f.set(PLATFORM_PROFILE, "low-power");
+        assert!(matches!(t.d.set(&one("fan.gpu", Value::str("max"))), Err(Error::InvalidValue(_))));
+        assert_eq!(t.f.get(GPU_ENABLE), "2");
+        t.d.set(&one("fan.cpu", Value::str("auto"))).unwrap();
+        assert_automatic(&t.f);
+
+        s.insert("mode".into(), Value::str("balanced"));
+        s.insert("fan.gpu".into(), Value::str("max"));
+        assert!(apply::all_ok(&t.d.set(&s).unwrap()));
+        assert_eq!(t.f.get(CPU_ENABLE), "1");
+        assert_eq!(t.f.get(GPU_ENABLE), "1");
+    }
+
+    #[test]
+    fn failed_mode_change_cannot_unlock_manual_fans() {
+        let t = setup(Some(CFG));
+        t.d.set(&one("mode", Value::str("quiet"))).unwrap();
+        t.f.set(kestrel_hw::PLATFORM_PROFILE_CHOICES, "low-power quiet");
+        let mut s = one("mode", Value::str("balanced"));
+        s.insert("fan.cpu".into(), Value::Int(80));
+        s.insert("kbd.speed".into(), Value::Int(2));
+        let report = t.d.set(&s).unwrap();
+        assert_eq!(report["mode"], "unsupported");
+        assert!(report["fan.cpu"].starts_with("failed: "), "{report:?}");
+        assert_eq!(report["kbd.speed"], "ok");
+        assert_automatic(&t.f);
+    }
+
+    #[test]
+    fn old_profiles_use_automatic_fans_in_restricted_modes() {
+        let t = setup(Some(&CFG.replace("turbo", "eco")));
+        assert!(t.d.config_error().is_empty());
+        assert_eq!(t.d.get_profile("gaming").unwrap()["fan.cpu"], Value::str("auto"));
+        assert_automatic(&t.f);
+
+        t.d.put_profile("fans", &one("fan.gpu", Value::str("max"))).unwrap();
+        let report = t.d.apply_profile("fans").unwrap();
+        assert!(report["fan.gpu"].starts_with("failed: "), "{report:?}");
+        assert!(t.d.modified());
+        assert_automatic(&t.f);
+        t.d.set(&one("mode", Value::str("balanced"))).unwrap();
+        let report = t.d.apply_profile("fans").unwrap();
+        assert_eq!(report["fan.gpu"], "ok");
+        assert!(!t.d.modified());
+        assert_eq!(t.f.get(GPU_ENABLE), "1");
+    }
+
+    #[test]
+    fn performance_write_does_not_follow_a_profile_or_mode_change_during_authorization() {
+        let t = setup(Some(CFG));
+        let fan = one("fan.cpu", Value::str("max"));
+        let expected = t.d.performance_context();
+        t.d.put_profile("other", &one("mode", Value::str("turbo"))).unwrap();
+        t.d.apply_profile("other").unwrap();
+        assert!(matches!(t.d.set_checked(&fan, Some(expected)), Err(Error::Failed(_))));
+        assert_eq!(t.f.get("sys/class/hwmon/hwmon4/pwm1"), "153");
+
+        let expected = t.d.performance_context();
+        t.f.set(PLATFORM_PROFILE, "balanced");
+        assert!(matches!(t.d.set_checked(&fan, Some(expected)), Err(Error::Failed(_))));
+        assert_eq!(t.f.get("sys/class/hwmon/hwmon4/pwm1"), "153");
+    }
+
+    #[test]
+    fn a_partial_profile_apply_is_marked_modified() {
+        let t = setup(Some(CFG));
+        t.d.set(&one("mode", Value::str("quiet"))).unwrap();
+        t.f.set(kestrel_hw::PLATFORM_PROFILE_CHOICES, "low-power quiet");
+        let report = t.d.apply_profile("gaming").unwrap();
+        assert_eq!(report["mode"], "unsupported");
+        assert!(report["fan.cpu"].starts_with("failed: "), "{report:?}");
+        assert_automatic(&t.f);
+        assert!(t.d.modified());
+        assert!(State::load(&t.d.state_path).modified);
+    }
+
+    #[test]
+    fn automatic_fan_errors_do_not_restore_a_stale_manual_speed() {
+        let t = setup(Some(CFG));
+        let path = t.f.root().join(CPU_ENABLE);
+        std::fs::remove_file(&path).unwrap();
+        std::fs::create_dir(&path).unwrap();
+        t.f.set(GPU_ENABLE, "1");
+        let report = t.d.set(&one("mode", Value::str("quiet"))).unwrap();
+        assert!(report["fan.cpu"].starts_with("failed: "), "{report:?}");
+        assert_eq!(t.f.get(GPU_ENABLE), "2");
+        std::fs::remove_dir(&path).unwrap();
+        std::fs::write(&path, "2").unwrap();
+        t.f.set(PLATFORM_PROFILE, "balanced");
+        assert_eq!(t.d.platform_profile_changed("balanced"), ModeEvent::Accepted(Mode::Balanced));
+        t.d.resumed();
+        assert_automatic(&t.f);
+    }
+
+    #[test]
+    fn quick_external_return_to_quiet_is_not_a_daemon_write() {
+        let t = setup(Some(CFG));
+        t.d.ppd_set("power-saver").unwrap();
+        t.f.set(PLATFORM_PROFILE, "balanced");
+        t.d.platform_profile_changed("balanced");
+        t.d.set(&one("fan.gpu", Value::Int(80))).unwrap();
+        t.f.set(PLATFORM_PROFILE, "quiet");
+        t.d.platform_profile_changed("quiet");
+        assert_automatic(&t.f);
+        t.d.resumed();
+        assert_eq!(t.f.get(PLATFORM_PROFILE), "quiet");
+    }
+
+    #[test]
+    fn first_start_in_quiet_captures_automatic_fans() {
+        let f = FakeSysfs::new();
+        f.set(PLATFORM_PROFILE, "quiet");
+        f.set(CPU_ENABLE, "1");
+        let dir = tempfile::tempdir().unwrap();
+        let d = Daemon::new(f.hw(), dir.path().join("kestrel.toml"), dir.path().join("state.toml"));
+        d.startup();
+        assert_automatic(&f);
+        assert_eq!(d.get_profile("default").unwrap()["fan.cpu"], Value::str("auto"));
+
+        f.set(GPU_ENABLE, "1");
+        d.save_profile("saved").unwrap();
+        assert_eq!(d.get_profile("saved").unwrap()["fan.gpu"], Value::str("auto"));
+    }
+
+    #[test]
+    fn external_quiet_switches_only_supported_fans_to_auto() {
+        let t = setup(Some(CFG));
+        std::fs::remove_file(t.f.root().join("sys/class/hwmon/hwmon4/pwm2")).unwrap();
+        t.f.set(PLATFORM_PROFILE, "quiet");
+        assert_eq!(t.d.platform_profile_changed("quiet"), ModeEvent::Accepted(Mode::Quiet));
+        assert_eq!(t.f.get(CPU_ENABLE), "2");
+        let report = t.d.set(&one("mode", Value::str("eco"))).unwrap();
+        assert!(!report.contains_key("fan.gpu"));
+        assert_eq!(report["fan.cpu"], "ok");
+    }
+
+    #[test]
+    fn mode_key_keeps_eco_if_quiet_is_unavailable() {
+        let t = setup(Some(CFG));
+        t.f.set(kestrel_hw::PLATFORM_PROFILE_CHOICES, "performance low-power");
+        t.f.set(PLATFORM_PROFILE, "low-power");
+        assert_eq!(t.d.platform_profile_changed("low-power"), ModeEvent::Accepted(Mode::Eco));
+        assert!(t.d.modified());
+        t.d.resumed();
+        assert_eq!(t.f.get(PLATFORM_PROFILE), "low-power");
+        assert_automatic(&t.f);
+    }
+
     #[test]
     fn mode_key_skips_eco_on_ac_only() {
         let t = setup(Some(CFG)); // on AC, turbo applied by rule
@@ -685,10 +945,11 @@ mode = "turbo"
         t.f.set(PLATFORM_PROFILE, "low-power");
         assert_eq!(t.d.platform_profile_changed("low-power"), ModeEvent::Skipped { to: Mode::Quiet });
         assert_eq!(t.f.get(PLATFORM_PROFILE), "quiet");
+        assert!(t.d.modified());
+        assert!(State::load(&t.d.state_path).modified);
         // quiet after our own write is not a new change
         assert_eq!(t.d.platform_profile_changed("quiet"), ModeEvent::Unchanged);
-        // fans re-applied after the mode change
-        assert_eq!(t.f.get("sys/class/hwmon/hwmon4/pwm1"), "153");
+        assert_automatic(&t.f);
 
         t.f.set("sys/class/power_supply/ACAD/online", "0");
         t.d.ac_changed(false);
@@ -696,8 +957,10 @@ mode = "turbo"
         t.f.set(PLATFORM_PROFILE, "performance");
         assert_eq!(t.d.platform_profile_changed("performance"), ModeEvent::Accepted(Mode::Turbo));
         assert!(t.d.modified());
+        t.d.set(&one("fan.gpu", Value::str("max"))).unwrap();
         t.f.set(PLATFORM_PROFILE, "low-power");
         assert_eq!(t.d.platform_profile_changed("low-power"), ModeEvent::Accepted(Mode::Eco));
+        assert_automatic(&t.f);
         assert_eq!(t.f.get("sys/devices/system/cpu/cpu0/cpufreq/energy_performance_preference"), "power");
     }
 

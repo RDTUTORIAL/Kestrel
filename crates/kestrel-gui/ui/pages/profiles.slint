@@ -28,6 +28,12 @@ export component ProfilesPage {
 
     VerticalLayout {
         spacing: 20px;
+        if Kestrel.profile-busy: Text {
+            vertical-stretch: 0;
+            text: @tr("Apply or cancel your changes on the Performance page first.");
+            color: Theme.warn;
+            wrap: word-wrap;
+        }
         if Kestrel.config-error != "": Rectangle {
             min-height: 52px;
             border-radius: 10px;
@@ -56,6 +62,7 @@ export component ProfilesPage {
             }
             NeonButton {
                 text: @tr("Save current as…");
+                enabled: !Kestrel.profile-busy;
                 clicked => {
                     Ui.dialog = 2;
                 }
@@ -75,11 +82,9 @@ export component ProfilesPage {
                     padding: 18px;
                     spacing: 8px;
                     Text {
-                        text: p.name.to-uppercase();
-                        font-family: Theme.heading;
-                        font-weight: 700;
-                        font-size: 22px;
-                        letter-spacing: 1.5px;
+                        text: p.name;
+                        font-weight: 600;
+                        font-size: 18px;
                         color: Theme.text;
                         overflow: elide;
                     }
@@ -104,6 +109,7 @@ export component ProfilesPage {
                         spacing: 10px;
                         NeonButton {
                             text: @tr("Apply");
+                            enabled: !Kestrel.profile-busy;
                             accessible-label: @tr("Apply {}", p.name);
                             clicked => {
                                 Kestrel.apply-profile(p.name);
@@ -124,6 +130,7 @@ export component ProfilesPage {
             }
         }
         GlassPanel {
+            max-height: 250px;
             VerticalLayout {
                 padding: 20px;
                 spacing: 12px;

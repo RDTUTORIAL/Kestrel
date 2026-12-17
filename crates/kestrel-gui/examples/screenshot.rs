@@ -11,10 +11,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     })))?;
     let app = App::new()?;
     let mut args = std::env::args().skip(1);
-    let dir = std::path::PathBuf::from(args.next().expect("screenshot OUTPUT_DIR [en|id] [small|tiled]"));
+    let dir =
+        std::path::PathBuf::from(args.next().expect("screenshot OUTPUT_DIR [en|id] [small|tiled|large]"));
     std::fs::create_dir_all(&dir)?;
     slint::select_bundled_translation(&args.next().unwrap_or_else(|| "en".into()))?;
     let size = match args.next().as_deref() {
+        Some("large") => (1808, 1138),
         Some("small") => (1100, 700),
         Some("tiled") => (908, 1158),
         _ => (1280, 800),
@@ -39,6 +41,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     k.set_has_charge_limit(true);
     k.set_has_usb_floor(true);
     k.set_mode("turbo".into());
+    k.set_live_mode("balanced".into());
+    k.set_pending(true);
+    k.set_fan_cpu_mode(1);
+    k.set_fan_cpu_percent(58);
+    k.set_fan_gpu_mode(1);
+    k.set_fan_gpu_percent(72);
     k.set_fan_cpu_rpm(4750);
     k.set_fan_gpu_rpm(4200);
     k.set_cpu_temp("68°C".into());
@@ -47,8 +55,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let curve =
         "M 0 80 L 12 56 L 18 60 L 24 28 L 33 79 L 42 51 L 50 70 L 62 32 L 71 50 L 80 44 L 88 64 L 100 40";
     k.set_cpu_temp_path(curve.into());
-    k.set_gpu_temp_path(curve.into());
-    k.set_cpu_load_path(curve.into());
+    k.set_gpu_temp_path(
+        "M 0 58 L 10 51 L 20 62 L 28 53 L 35 60 L 48 56 L 59 42 L 64 55 L 71 48 L 82 57 L 90 49 L 100 53"
+            .into(),
+    );
+    k.set_cpu_load_path(
+        "M 0 85 L 12 72 L 19 82 L 28 74 L 35 82 L 44 32 L 49 76 L 60 68 L 69 62 L 80 85 L 88 80 L 100 76"
+            .into(),
+    );
     k.set_logo_color(Color::from_rgb_u8(0, 229, 255));
     k.set_logo_brightness(80);
     k.set_kbd_brightness(90);
@@ -75,9 +89,20 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .into(),
     );
     k.set_connected(true);
-    for (i, name) in ["performance", "keyboard", "logo", "battery", "profiles", "offline"].iter().enumerate()
+    for (i, name) in
+        ["performance", "keyboard", "logo", "battery", "profiles", "quiet", "offline"].iter().enumerate()
     {
-        if i == 5 {
+        k.set_pending(i == 0);
+        if *name == "quiet" {
+            app.global::<Ui>().set_page(0);
+            k.set_mode("quiet".into());
+            k.set_live_mode("quiet".into());
+            k.set_fans_locked(true);
+            k.set_fan_cpu_mode(0);
+            k.set_fan_gpu_mode(0);
+            k.set_fan_cpu_rpm(1700);
+            k.set_fan_gpu_rpm(0);
+        } else if *name == "offline" {
             k.set_connected(false);
         } else {
             app.global::<Ui>().set_page(i as i32);

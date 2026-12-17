@@ -62,9 +62,20 @@ Open **Kestrel** from the application menu or run `kestrel`. The app follows
 the system language. Try `LANGUAGE=id kestrel` for Indonesian. It uses the
 same system D-Bus and polkit checks as the CLI. Never run the GUI with sudo.
 
+On **Performance**, choose a mode and set each available fan to Auto, Manual
+or Max. Manual reveals a percentage slider. **Apply** sends the edits together.
+**Cancel** discards them. The active mode and sensor readings stay live as you edit.
+Quiet and Eco put both fans under firmware control. RPM can still vary with
+temperature. The mode key preference takes effect immediately.
+
+Use **Save profile** to keep the applied settings. To switch profiles, apply or
+cancel pending changes first. Use the matching daemon build for enforcement
+outside the GUI, including the mode key, command line and resume. Older Quiet
+and Eco profiles with fixed fan speeds load with automatic cooling.
+
 The keyboard preview hatches zones whose colours are unknown. Select a zone
 and use a preset or enter a hex value such as `#00e5ff`. Changes are live.
-Use **Save** to keep profile settings. Battery settings persist separately.
+Battery settings persist separately.
 
 ## Usage
 

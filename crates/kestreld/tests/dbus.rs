@@ -182,6 +182,10 @@ async fn set_writes_hardware_and_reports() {
 
     assert_eq!(h.ok(&["mode", "quiet"]).await.lines().next(), Some("cpu.epp: ok"));
     assert_eq!(h.ok(&["mode"]).await.trim(), "quiet");
+    assert_eq!(h.sys.get("sys/class/hwmon/hwmon4/pwm1_enable"), "2");
+    let (code, _, err) = h.ctl(&["set", "fan.gpu=max"]).await;
+    assert_eq!(code, 1);
+    assert!(err.contains("InvalidValue"), "{err}");
 }
 
 #[tokio::test]
@@ -218,7 +222,9 @@ async fn profile_edit_uses_editor() {
     // SAFETY: tests in this file do not read VISUAL/EDITOR concurrently.
     unsafe { std::env::set_var("VISUAL", &script) };
     h.ok(&["profile", "edit", "gaming"]).await;
-    assert!(h.ok(&["profile", "show", "gaming"]).await.contains("mode = \"quiet\""));
+    let shown = h.ok(&["profile", "show", "gaming"]).await;
+    assert!(shown.contains("mode = \"quiet\""), "{shown}");
+    assert!(shown.contains("\"fan.cpu\" = \"auto\""), "{shown}");
 }
 
 #[tokio::test]

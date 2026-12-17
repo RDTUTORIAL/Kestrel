@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 120 120" fill="white">
+  <defs>
+    <path id="blade" d="M58 44C54 34 45 26 35 22Q44 15 55 15C65 21 69 32 65 44Q61 43 58 44"/>
+    <g id="quarter">
+      <use xlink:href="#blade" opacity=".55"/>
+      <use xlink:href="#blade" transform="rotate(30 60 60)" opacity=".75"/>
+      <use xlink:href="#blade" transform="rotate(60 60 60)" opacity=".95"/>
+    </g>
+  </defs>
+  <circle cx="60" cy="60" r="58" fill="none" stroke="white" opacity=".2"/>
+  <circle cx="60" cy="60" r="52" fill="none" stroke="white" stroke-width="4" stroke-dasharray="1.2 4.245" opacity=".6"/>
+  <use xlink:href="#quarter"/>
+  <use xlink:href="#quarter" transform="rotate(90 60 60)"/>
+  <use xlink:href="#quarter" transform="rotate(180 60 60)"/>
+  <use xlink:href="#quarter" transform="rotate(270 60 60)"/>
+  <circle cx="60" cy="60" r="12" fill="none" stroke="white" stroke-width="2" opacity=".6"/>
+  <circle cx="60" cy="60" r="7" opacity=".35"/>
+</svg>
