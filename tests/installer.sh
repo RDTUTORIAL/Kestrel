@@ -21,14 +21,14 @@ for guid in 7A4DDFE7-5B5D-40B4-8595-4408E0CC7F56 61EF69EA-865C-4BC3-A502-A0DEBA0
 done
 expect() {
     local code=0
-    check_hardware "$sys" > "$tmp/report" || code=$?
+    check_hardware "$sys" "${kernel_for_test:-7.2.4}" > "$tmp/report" || code=$?
     if [[ $code != "$1" ]] || ! grep -Fq "$2" "$tmp/report" || grep -q PRIVATE "$tmp/report"; then
         cat "$tmp/report"
         exit 1
     fi
 }
 expect 0 'PHN16-72'
-for name in 'Predator PHN16-720' 'Predator PH315-52' ''; do
+for name in 'Predator PHN16-720' 'Predator PH315-520' ''; do
     echo "$name" > "$dmi/product_name"
     expect 1 'untested'
 done
@@ -59,6 +59,7 @@ echo 'Legacy driver conflict detected'
 
 # Exercise file staging without access to the host service manager.
 source tools/deploy.sh
+scope=full
 mkdir -p "$tmp/pkg/target/release"
 ln -s "$PWD"/{data,crates,LICENSE-GPL-3.0} "$tmp/pkg/"
 touch "$tmp/pkg"/target/release/{kestrel,kestreld,kestrelctl}
@@ -91,3 +92,68 @@ echo 'Staged desktop, CLI, service and policy files passed'
     grep -qx 'mask power-profiles-daemon.service' "$tmp/services"
 )
 echo 'Power service takeover and restart failure recovery passed'
+
+# Fixed expectations independent of driver/models.h.
+mkdir -p "$sys/class/platform-profile/platform-profile-0"
+echo acer-wmi > "$sys/class/platform-profile/platform-profile-0/name"
+rm -rf "$fan" "$wmi"/{61EF*,7977*}
+kernel_for_test=7.2.4
+check_group() {
+    local expected=$1 model
+    shift
+    for model; do
+        if [[ $model == AN* ]]; then echo "Nitro $model"; else echo "Predator $model"; fi > "$dmi/product_name"
+        if [[ $expected == blocked ]]; then expect 1 'diagnostic only'; else expect 0 "limited: $expected"; fi
+    done
+}
+check_group rgb+mode PH315-52 PH315-53 PH315-54 PH317-53 PHN18-71 PT315-51 PT316-51 PT515-51
+check_group rgb AN515-45 AN515-55 AN515-56 AN515-57 AN515-58 AN517-41 PT314-51 PT314-51s PT516-52s PH517-61
+check_group mode PH315-55 PT314-52s PT316-51s
+check_group blocked PH317-54 PH517-51 PH517-52 PH717-71 PH717-72 PT315-52 PT515-52 PT917-71
+kernel_for_test=6.13.9
+check_group blocked PH315-55
+kernel_for_test=6.14.0
+check_group mode PH315-55
+mkdir "$sys/class/platform-profile/platform-profile-1"
+check_group blocked PH315-55
+check_group rgb PH315-52
+rm -rf "$wmi"
+check_group blocked AN515-58
+echo 'All 29 legacy model gates and reduced feature sets passed'
+
+(
+    scope=mode
+    model_code=PH315-55
+    systemctl() { echo "$*" >> "$tmp/limited-services"; }
+    activate_services
+    if grep -q 'power-profiles-daemon' "$tmp/limited-services"; then exit 1; fi
+    install_files "$tmp/limited"
+    if grep -q 'Conflicts=power-profiles-daemon' "$tmp/limited/lib/systemd/system/kestreld.service"; then exit 1; fi
+    confirm_scope <<<"PH315-55"
+    if confirm_scope <<<"yes"; then exit 1; fi
+    if confirm_scope <<<"PH315-54"; then exit 1; fi
+    if verify_approval PH315-55 rgb+mode; then exit 1; fi
+    if verify_approval PH315-54 mode; then exit 1; fi
+    verify_approval PH315-55 mode
+)
+echo 'Limited service isolation and exact approval passed'
+
+(
+    scope=rgb+mode
+    model_code=PH315-52
+    rmdir "$sys/class/platform-profile/platform-profile-1"
+    if grep -q 'PowerProfiles' "$tmp/limited/share/dbus-1/system.d/org.kestrel.Daemon1.conf"; then
+        echo 'Limited package must leave the power policy alone'
+        exit 1
+    fi
+    narrow_after_probe "$sys"
+    [[ $scope == mode ]]
+    scope=rgb
+    if narrow_after_probe "$sys"; then exit 1; fi
+    mkdir -p "$sys/devices/platform/kestrel-wmi" "$sys/module/kestrel_wmi/parameters"
+    echo "$model_code" > "$sys/module/kestrel_wmi/parameters/legacy_rgb"
+    echo '[static] wave' > "$sys/devices/platform/kestrel-wmi/kbd_effect"
+    narrow_after_probe "$sys"
+    [[ $scope == rgb ]]
+)
+echo 'Failed RGB probe narrows the approved subset or stops installation'

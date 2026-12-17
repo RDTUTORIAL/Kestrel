@@ -1,28 +1,85 @@
 # Bash library. Call from the checkout root. No writes or privilege escalation.
-tested_models() {
-    sed -nE 's/^KESTREL_MODEL\("([^"]+)", "([^"]+)"\)$/\1|\2/p' driver/models.h
+model_registry() {
+    sed -nE 's/^KESTREL_MODEL\("([^"]+)", "([^"]+)", ([A-Z0-9]+)\)$/\1|\2|\3/p' driver/models.h
+}
+
+list_models() {
+    model_registry | awk -F'|' 'BEGIN {
+        label["FULL"]="tested"; label["RGB"]="limited RGB"; label["BOTH"]="limited RGB + mode";
+        label["MODE"]="limited mode"; label["MODE614"]="limited mode (6.14+)"; label["NONE"]="diagnostic only"
+    } { print $1, $2, "-", label[$3] }'
+}
+
+# Use the same choices and provider as the runtime access check.
+acer_modes() {
+    local sys=$1 profile=$1/firmware/acpi/platform_profile choices
+    local providers=("$sys"/class/platform-profile/platform-profile-*)
+    [[ ${#providers[@]} == 1 && -r ${providers[0]}/name &&
+       $(<"${providers[0]}/name") == acer-wmi ]] || return 1
+    grep -Eq '^[a-z-]+$' "$profile" 2>/dev/null || return 1
+    choices=$(cat "${profile}_choices" 2>/dev/null) || return 1
+    [[ " $choices " == *" balanced "* && " $choices " == *" performance "* ]]
+}
+
+gaming_guid() {
+    awk '$2 == "KESTREL_GUID_GAMING" {gsub(/"/,"",$3); print $3}' driver/kestrel.h
+}
+
+limited_features() {
+    local sys=$1 kernel=$2 evidence=$3 guid
+    guid=$(gaming_guid)
+    if [[ $evidence == RGB || $evidence == BOTH ]]; then
+        if [[ $guid =~ ^[A-F0-9-]{36}$ ]] && compgen -G "$sys/bus/wmi/devices/$guid-*" >/dev/null; then
+            scope=rgb
+            echo 'RGB candidate. Driver must confirm the keyboard protocol.'
+        else
+            echo 'RGB unavailable (Gaming WMI missing)'
+        fi
+    fi
+    if [[ $evidence == MODE614 && $kernel =~ ^([0-9]+)\.([0-9]+) ]] &&
+        (( BASH_REMATCH[1] > 6 || (BASH_REMATCH[1] == 6 && BASH_REMATCH[2] >= 14) )); then
+        evidence=MODE
+    fi
+    if [[ $evidence == MODE || $evidence == BOTH ]]; then
+        if acer_modes "$sys"; then
+            scope="${scope:+rgb+}mode"
+        else
+            echo 'Mode unavailable (need a single acer-wmi provider with balanced and performance)'
+        fi
+    elif [[ $evidence == MODE614 ]]; then
+        echo 'PH315-55 requires kernel 6.14+'
+    fi
+    if [[ -z $scope ]]; then
+        echo 'Legacy model, diagnostic only. No eligible feature detected.'
+        return 1
+    fi
+    echo "Legacy model, limited: $scope. No fan, logo or battery controls."
 }
 
 check_hardware() {
-    local sys=$1 vendor product maker model kind guid dir file failed=0 tested=no fans=no
+    local sys=$1 kernel=${2:-$(uname -r)} vendor product maker model kind guid dir file failed=0 evidence='' fans=no group
+    scope=
+    model_code=
     vendor=$(cat "$sys/class/dmi/id/sys_vendor" 2>/dev/null || true)
     product=$(cat "$sys/class/dmi/id/product_name" 2>/dev/null || true)
-    while IFS='|' read -r maker model; do
+    while IFS='|' read -r maker model group; do
         if [[ -n $maker && -n $model && $vendor == "$maker" && $product == "$model" ]]; then
-            tested=yes
+            evidence=$group
+            model_code=${model##* }
+            break
         fi
-    done < <(tested_models)
-    printf 'DMI  %s %s\n' "${vendor:-unknown}" "${product:-unknown}" | tr -d '[:cntrl:]'
-    if [[ $tested == no ]]; then
-        echo '  [untested model, installation blocked]'
-        failed=1
-    else
-        echo '  [tested model]'
-    fi
+    done < <(model_registry)
+    printf 'DMI  %s %s' "${vendor:-unknown}" "${product:-unknown}" | tr -d '[:cntrl:]'
+    echo
     if [[ -d $sys/module/facer ]]; then
         echo 'Conflicting legacy driver facer is loaded. Restore stock acer_wmi before installing.'
-        failed=1
+        return 1
     fi
+    case $evidence in
+        FULL) echo '[tested model]'; scope=full ;;
+        '') echo '[untested model, installation blocked]'; failed=1 ;;
+        *) limited_features "$sys" "$kernel" "$evidence"; return $? ;;
+    esac
     for kind in GAMING APGE BATT; do
         guid=$(awk -v key="KESTREL_GUID_$kind" '$2 == key {gsub(/"/,"",$3); print $3}' driver/kestrel.h)
         if [[ $guid =~ ^[A-F0-9-]{36}$ ]] && compgen -G "$sys/bus/wmi/devices/$guid-*" >/dev/null; then
@@ -88,13 +145,15 @@ check_system() {
         echo 'Missing running systemd or system D-Bus'
         failed=1
     fi
-    for cmd in dkms modprobe gcc g++ make pkg-config systemctl pkcheck sudo; do
+    local tools=(gcc g++ make pkg-config systemctl pkcheck sudo)
+    if [[ $scope != mode ]]; then tools+=(dkms modprobe); fi
+    for cmd in "${tools[@]}"; do
         if ! command -v "$cmd" >/dev/null; then
             echo "Missing $cmd"
             failed=1
         fi
     done
-    if [[ ! -r /lib/modules/$kernel/build/Makefile ]]; then
+    if [[ $scope != mode && ! -r /lib/modules/$kernel/build/Makefile ]]; then
         echo 'Missing matching kernel headers'
         failed=1
     fi
@@ -109,13 +168,14 @@ check_system() {
         done
     fi
     for unit in tuned tuned-ppd tlp; do
+        [[ $scope == full ]] || break
         if systemctl is-active --quiet "$unit.service" 2>/dev/null; then
             echo "Conflicting service $unit is active. Resolve power management first."
             failed=1
         fi
     done
-    if grep -Eq '\[(integrity|confidentiality)\]' /sys/kernel/security/lockdown 2>/dev/null ||
-        grep -q '^Y' /sys/module/module/parameters/sig_enforce 2>/dev/null; then
+    if [[ $scope != mode ]] && { grep -Eq '\[(integrity|confidentiality)\]' /sys/kernel/security/lockdown 2>/dev/null ||
+        grep -q '^Y' /sys/module/module/parameters/sig_enforce 2>/dev/null; }; then
         echo 'Module signing enforced. Verify DKMS key enrollment before continuing.'
         if ! command -v openssl >/dev/null; then
             echo "Missing openssl for DKMS key generation"
@@ -147,3 +207,21 @@ preflight() {
 
 # Exclude generated *.mod.c files even after a local kernel build.
 driver_files=(driver/{Kbuild,Makefile,dkms.conf,encode.h,kestrel.h,models.h,core.c,wmi.c,encode.c,logo.c,kbd.c,battery.c})
+
+confirm_scope() {
+    local answer
+    if [[ $scope == full ]]; then
+        echo 'Full installation includes DKMS and replaces power-profiles-daemon.'
+        read -r -p 'Build and install? [y/N] ' answer || return 1
+        [[ $answer == y || $answer == Y || $answer == yes || $answer == YES ]]
+    else
+        echo "Experimental Kestrel support for $model_code ($scope). Desktop power services stay active."
+        if [[ $scope == rgb* ]]; then echo 'RGB requires a successful driver probe.'; fi
+        read -r -p "Type $model_code to install this limited configuration: " answer || return 1
+        [[ -n $model_code && $answer == "$model_code" ]]
+    fi
+}
+
+verify_approval() {
+    [[ $# == 2 && -n $model_code && $1 == "$model_code" && $2 == "$scope" ]]
+}

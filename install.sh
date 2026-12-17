@@ -11,7 +11,7 @@ usage() {
 
 if (( $# > 1 )); then usage >&2; exit 2; fi
 case ${1-} in
-    --list) echo 'Kestrel tested models'; tested_models | tr '|' ' '; exit ;;
+    --list) list_models; exit ;;
     --check) preflight; exit ;;
     -h|--help) usage; exit ;;
     '') ;;
@@ -25,19 +25,19 @@ preflight
 if [[ $(cat /sys/devices/platform/kestrel-wmi/battery_calibration 2>/dev/null || true) == 1 ]]; then
     echo "Calibration is active. Wait for it to finish before upgrading the driver."
 fi
-echo 'This builds Kestrel and installs a DKMS driver, system daemon, CLI and desktop app.'
-echo 'It replaces power-profiles-daemon (if present) and restarts Kestrel. Profiles are kept.'
-echo 'Close the GUI before upgrading. Only proceed if you trust this checkout.'
-read -r -p 'Build and install? [y/N] ' answer || exit 1
-case $answer in
-    y|Y|yes|YES) ;;
-    *) echo 'Cancelled. No changes made.'; exit 0 ;;
-esac
+echo 'This builds and installs the daemon, CLI and desktop app. Profiles are kept.'
+echo 'Close Kestrel first. Only proceed if you trust this checkout.'
+if ! confirm_scope; then
+    echo 'Cancelled. No changes made.'
+    exit 0
+fi
 
-# Keep all build commands outside sudo. Check the actual kernel API before DKMS.
-build=$(mktemp -d)
-trap 'rm -rf "$build"' EXIT
-cp "${driver_files[@]}" "$build/"
-make -C "$build" -j4
+# Check the actual kernel API before installing any DKMS sources.
+if [[ $scope != mode ]]; then
+    build=$(mktemp -d)
+    trap 'rm -rf "$build"' EXIT
+    cp "${driver_files[@]}" "$build/"
+    make -C "$build" -j4
+fi
 cargo build --locked --release --target-dir target -p kestreld -p kestrelctl -p kestrel-gui
-sudo -- bash tools/deploy.sh
+sudo -- bash tools/deploy.sh "$model_code" "$scope"

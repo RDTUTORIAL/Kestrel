@@ -4,6 +4,11 @@
 set -euo pipefail
 [[ $EUID -eq 0 ]] || exec sudo "$0" "$@"
 
+limited=no
+if [[ -f /etc/kestrel/hardware-access ]]; then
+    limited=yes
+    rm -f /etc/kestrel/hardware-access /etc/modprobe.d/kestrel-legacy.conf
+fi
 systemctl disable --now kestreld.service 2>/dev/null || true
 rm -f /usr/bin/kestreld /usr/bin/kestrelctl \
 	/usr/lib/systemd/system/kestreld.service \
@@ -14,6 +19,10 @@ rm -f /usr/bin/kestreld /usr/bin/kestrelctl \
 
 systemctl daemon-reload
 systemctl reload dbus.service 2>/dev/null || true
+if [[ $limited == yes ]]; then
+    echo 'Removed limited installation. Desktop power services left unchanged.'
+    exit 0
+fi
 systemctl unmask power-profiles-daemon.service 2>/dev/null || true
 if systemctl list-unit-files power-profiles-daemon.service >/dev/null 2>&1; then
 	systemctl enable --now power-profiles-daemon.service
