@@ -48,7 +48,15 @@ fn profiles(k: &Kestrel<'_>, s: &Snapshot) {
             keyboard_color: zone(snapshot::color_of(values.get("kbd.color"))),
             logo_color: zone(snapshot::color_of(values.get("logo.color"))),
             name: name.as_str().into(),
-            summary: snapshot::profile_summary(values).into(),
+            summary: if s.has("limited") {
+                match values.get("mode").and_then(Value::as_str).filter(|_| s.has("mode")) {
+                    Some("turbo") => "performance".into(),
+                    Some("balanced") => "balanced".into(),
+                    _ => SharedString::default(),
+                }
+            } else {
+                snapshot::profile_summary(values).into()
+            },
             zones: ZONES.map(|key| zone(snapshot::color_of(values.get(key)))).into(),
             active: *name == s.active_profile,
             in_use: s.in_use(name),
@@ -78,6 +86,7 @@ fn render_performance(k: &Kestrel<'_>, p: &Controls) {
 }
 
 fn render(k: &Kestrel<'_>, s: &Snapshot) {
+    k.set_limited(s.has("limited"));
     k.set_has_mode(s.has("mode"));
     k.set_has_fan_cpu(s.has("fan.cpu"));
     k.set_has_fan_gpu(s.has("fan.gpu"));
@@ -163,6 +172,7 @@ fn handle(app: &App, event: Event, controls: &Mutex<Controls>) {
             let mut state = controls.lock().unwrap();
             if !k.get_connected()
                 || state.live.active_profile != s.active_profile
+                || state.live.capabilities != s.capabilities
                 || state.live.profiles != s.profiles
                 || state.live.rules != s.rules
             {

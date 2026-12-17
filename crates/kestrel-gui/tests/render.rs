@@ -130,3 +130,24 @@ fn both_manual_tracks_and_apply_fit_desktop_and_tiled_windows() {
         }
     }
 }
+
+#[test]
+fn limited_controls_only_offer_kernel_choices() {
+    use i_slint_backend_testing::ElementHandle;
+    i_slint_backend_testing::init_no_event_loop();
+    let app = App::new().unwrap();
+    app.show().unwrap();
+    app.window().set_size(PhysicalSize::new(900, 700));
+    let k = app.global::<Kestrel>();
+    k.set_connected(true);
+    k.set_limited(true);
+    k.set_has_mode(true);
+    k.set_calibration(0);
+    for (lang, label) in [("en", "Kernel performance"), ("id", "Kinerja kernel")] {
+        slint::select_bundled_translation(lang).unwrap();
+        let button = ElementHandle::find_by_accessible_label(&app, label).next().unwrap();
+        assert!(button.size().width > 0.);
+        assert!(ElementHandle::find_by_accessible_label(&app, "Turbo").next().is_none());
+        assert!(ElementHandle::find_by_accessible_label(&app, "Eco").next().is_none());
+    }
+}

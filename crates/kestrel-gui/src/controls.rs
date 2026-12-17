@@ -92,7 +92,9 @@ impl Controls {
 
     pub fn set_mode(&mut self, name: &str) -> Option<PerformanceWrite> {
         let mode = Mode::from_name(name)?;
-        if !self.live.has("mode") {
+        if !self.live.has("mode")
+            || (self.live.has("limited") && !matches!(mode, Mode::Balanced | Mode::Turbo))
+        {
             return None;
         }
         let mut settings = Settings::new();

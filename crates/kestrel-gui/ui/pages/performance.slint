@@ -64,6 +64,8 @@ component Divider inherits Rectangle {
 export component PerformancePage {
     in property <bool> tall;
     property <[string]> mode-labels: [@tr("Eco"), @tr("Quiet"), @tr("Balanced"), @tr("Performance"), @tr("Turbo")];
+    property <[string]> choices: Kestrel.limited ? ["balanced", "turbo"] : Names.modes;
+    property <[string]> labels: Kestrel.limited ? [@tr("Balanced"), @tr("Kernel performance")] : root.mode-labels;
     property <[image]> mode-icons: [
         @image-url("../assets/icons/eco.svg"), @image-url("../assets/icons/quiet.svg"),
         @image-url("../assets/icons/balanced.svg"), @image-url("../assets/icons/performance.svg"),
@@ -110,8 +112,8 @@ export component PerformancePage {
                     font-weight: 600;
                     color: Theme.text;
                 }
-                for mode[i] in Names.modes: Text {
-                    text: Kestrel.live-mode == mode ? @tr("Active · {}", root.mode-labels[i]) : "";
+                for mode[i] in root.choices: Text {
+                    text: Kestrel.live-mode == mode ? @tr("Active · {}", root.labels[i]) : "";
                     color: Theme.accent;
                     vertical-alignment: center;
                     font-size: 14px;
@@ -122,9 +124,9 @@ export component PerformancePage {
                 HorizontalLayout {
                     spacing: 4px;
                     padding: 5px;
-                    for mode[i] in Names.modes: ModeCard {
-                        text: root.mode-labels[i];
-                        icon: root.mode-icons[i];
+                    for mode[i] in root.choices: ModeCard {
+                        text: root.labels[i];
+                        icon: root.mode-icons[Kestrel.limited ? i + 2 : i];
                         active: Kestrel.mode == mode;
                         clicked => { Kestrel.set-mode(mode); }
                     }
@@ -162,7 +164,7 @@ export component PerformancePage {
                 percent: Kestrel.fan-gpu-percent;
             }
         }
-        if Kestrel.has-mode: HorizontalLayout {
+        if Kestrel.has-mode && !Kestrel.limited: HorizontalLayout {
             height: 36px;
             spacing: 12px;
             NeonToggle {
@@ -181,10 +183,11 @@ export component PerformancePage {
             }
         }
         Text {
-            text: @tr("Mode and fan changes take effect immediately.");
+            text: Kestrel.limited ? @tr("The desktop power manager can also change this mode.") : @tr("Mode and fan changes take effect immediately.");
             height: 26px;
             color: Theme.text-2;
             font-size: 13px;
         }
+        if Kestrel.limited: Rectangle { vertical-stretch: 1; }
     }
 }

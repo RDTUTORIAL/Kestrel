@@ -101,16 +101,38 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }]
         .into(),
     );
-    for (i, name) in
-        ["performance", "keyboard", "logo", "battery", "profiles", "quiet", "offline", "zones", "breathing"]
-            .iter()
-            .enumerate()
+    for (i, name) in [
+        "performance",
+        "keyboard",
+        "logo",
+        "battery",
+        "profiles",
+        "quiet",
+        "offline",
+        "zones",
+        "breathing",
+        "limited",
+    ]
+    .iter()
+    .enumerate()
     {
         k.set_connected(*name != "offline");
         k.set_kbd_pending(i == 1);
         k.set_logo_pending(i == 2);
         k.set_battery_pending(i == 3);
-        if *name == "quiet" {
+        if *name == "limited" {
+            k.set_limited(true);
+            k.set_has_fan_cpu(false);
+            k.set_has_fan_gpu(false);
+            k.set_has_logo_color(false);
+            k.set_has_logo_effect(false);
+            k.set_has_logo_speed(false);
+            k.set_has_logo_brightness(false);
+            k.set_has_kbd_timeout(false);
+            k.set_mode("turbo".into());
+            k.set_live_mode("turbo".into());
+            app.global::<Ui>().set_page(0);
+        } else if *name == "quiet" {
             app.global::<Ui>().set_page(0);
             k.set_mode("quiet".into());
             k.set_live_mode("quiet".into());

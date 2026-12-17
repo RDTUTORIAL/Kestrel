@@ -34,14 +34,14 @@ export component App inherits Window {
         Kestrel.has-mode || Kestrel.has-fan-cpu || Kestrel.has-fan-gpu,
         Kestrel.has-kbd-brightness || Kestrel.has-kbd-effect || Kestrel.has-kbd-zones || Kestrel.has-kbd-color || Kestrel.has-kbd-speed || Kestrel.has-kbd-direction || Kestrel.has-kbd-timeout,
         Kestrel.has-logo-color || Kestrel.has-logo-brightness || Kestrel.has-logo-effect || Kestrel.has-logo-speed,
-        Kestrel.has-charge-limit || Kestrel.has-usb-floor || Kestrel.calibration >= 0,
+        !Kestrel.limited && (Kestrel.has-charge-limit || Kestrel.has-usb-floor || Kestrel.calibration >= 0),
         true,
     ];
     // Keep the controls within comfortable reach on very wide desktops.
     property <length> inset: root.width < 1100px ? 18px : max(28px, (root.width - 196px - 1280px) / 2);
     property <length> content-width: root.width - (root.width < 1100px ? 68px : 196px) - 2 * root.inset;
     // The page on screen: the chosen one, or Profiles if that one is hidden.
-    property <int> page: root.shown[Ui.page] ? Ui.page : 4;
+    property <int> page: root.shown[Ui.page] ? Ui.page : Kestrel.limited && root.shown[1] ? 1 : 4;
     property <bool> pending: root.page == 1 ? Kestrel.kbd-pending : root.page == 2 ? Kestrel.logo-pending : Kestrel.battery-pending;
     property <[string]> titles: [@tr("Performance"), @tr("Keyboard"), @tr("Logo"), @tr("Battery"), @tr("Profiles")];
     property <string> status: (Kestrel.on-ac ? @tr("AC") : @tr("Battery")) + (Kestrel.battery-percent >= 0 ? " · " + Kestrel.battery-percent + "%" : "") + (Kestrel.has-charge-limit ? " · " + @tr("limit {}%", Kestrel.live-charge-limit) : "");
@@ -77,6 +77,26 @@ export component App inherits Window {
                 }
                 save => {
                     Kestrel.save-profile(Kestrel.active-profile);
+                }
+            }
+            if Kestrel.limited: Rectangle {
+                height: 42px;
+                Rectangle {
+                    height: 32px;
+                    y: 0px;
+                    border-radius: 8px;
+                    background: #1b2935;
+                    Text {
+                        x: 12px;
+                        width: parent.width - 24px;
+                        color: Theme.accent;
+                        font-size: 13px;
+                        vertical-alignment: center;
+                        text: Kestrel.has-mode && Kestrel.has-kbd-effect ? @tr("Limited support · Kernel modes and keyboard RGB")
+                            : Kestrel.has-mode ? @tr("Limited support · Kernel modes only")
+                            : Kestrel.has-kbd-effect ? @tr("Limited support · Keyboard RGB only")
+                            : @tr("Limited support · No supported controls detected");
+                    }
                 }
             }
             scroll := Flickable {
@@ -151,7 +171,7 @@ export component App inherits Window {
     if Ui.dialog == 2: creation := Dialog {
         property <int> status: Kestrel.name-status(name.text, Kestrel.profile-names);
         title: @tr("New profile");
-        text: @tr("Save the current mode, both fans, keyboard and logo together. Battery settings stay the same across profiles.");
+        text: Kestrel.limited ? @tr("Save the settings available on this laptop.") : @tr("Save the current mode, both fans, keyboard and logo together. Battery settings stay the same across profiles.");
         confirm-text: @tr("Create profile");
         confirm-enabled: self.status == 0 && !Kestrel.profile-busy;
         confirmed => {

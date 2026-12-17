@@ -155,14 +155,14 @@ export component ProfilesPage {
                         color: Theme.text-2;
                         overflow: elide;
                     }
-                    LightRow {
+                    if !Kestrel.limited || Kestrel.has-kbd-effect: LightRow {
                         label: @tr("Keyboard");
                         effect: p.keyboard < 0 ? "—" : Names.keyboard-labels[p.keyboard];
                         brightness: p.keyboard-brightness;
                         spectrum: p.keyboard == 2 || p.keyboard == 3;
                         colours: p.keyboard == 0 ? p.zones : [p.keyboard-color];
                     }
-                    LightRow {
+                    if !Kestrel.limited: LightRow {
                         label: @tr("Logo");
                         effect: p.logo < 0 ? "—" : Names.logo-labels[p.logo];
                         brightness: p.logo-brightness;
@@ -194,7 +194,7 @@ export component ProfilesPage {
                 }
             }
         }
-        GlassPanel {
+        if !Kestrel.limited: GlassPanel {
             max-height: 250px;
             VerticalLayout {
                 padding: 20px;

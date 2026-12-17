@@ -433,3 +433,24 @@ msgstr "Pilih warna statis"
 
 msgid "Edit static zones"
 msgstr "Atur warna zona statis"
+
+msgid "Limited support · Kernel modes and keyboard RGB"
+msgstr "Dukungan terbatas · Mode kernel dan RGB papan ketik"
+
+msgid "Limited support · Kernel modes only"
+msgstr "Dukungan terbatas · Hanya mode kernel"
+
+msgid "Limited support · Keyboard RGB only"
+msgstr "Dukungan terbatas · Hanya RGB papan ketik"
+
+msgid "Limited support · No supported controls detected"
+msgstr "Dukungan terbatas · Tidak ada kontrol yang terdeteksi"
+
+msgid "Save the settings available on this laptop."
+msgstr "Simpan pengaturan yang tersedia di laptop ini."
+
+msgid "Kernel performance"
+msgstr "Kinerja kernel"
+
+msgid "The desktop power manager can also change this mode."
+msgstr "Pengelola daya desktop juga dapat mengubah mode ini."
