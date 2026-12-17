@@ -375,6 +375,7 @@ dependencies = [
  "futures-util",
  "kestrel-core",
  "kestrel-hw",
+ "kestrelctl",
  "libc",
  "tempfile",
  "tokio",

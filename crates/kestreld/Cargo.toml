@@ -19,4 +19,5 @@ zbus.workspace = true
 
 [dev-dependencies]
 kestrel-hw = { workspace = true, features = ["fake"] }
+kestrelctl.workspace = true
 tempfile.workspace = true
