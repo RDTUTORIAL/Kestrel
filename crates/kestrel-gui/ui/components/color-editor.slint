@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { ActionArea } from "action-area.slint";
+import { Kestrel } from "../state.slint";
 import { Theme } from "../theme.slint";
 import { NeonSlider } from "neon-slider.slint";
 import { TextField } from "text-field.slint";
@@ -26,7 +27,7 @@ export component ColorEditor {
 
     opacity: root.enabled ? 1 : 0.4;
     changed value => {
-        if !field.has-focus {
+        if !field.has-focus || field.text != root.hex() {
             field.text = root.hex();
         }
     }
@@ -52,8 +53,18 @@ export component ColorEditor {
                 horizontal-stretch: 1;
                 mono: true;
                 label: root.label + " hex";
+                border-color: self.has-focus && !Kestrel.valid-hex(self.text) ? Theme.warn
+                    : self.has-focus ? Theme.accent : Theme.panel-border;
+                changed has-focus => {
+                    if !self.has-focus { self.text = root.hex(); }
+                }
+                edited(t) => {
+                    if root.enabled && Kestrel.valid-hex(t) {
+                        root.hex-entered(t);
+                    }
+                }
                 accepted(t) => {
-                    if root.enabled {
+                    if root.enabled && Kestrel.valid-hex(t) {
                         root.hex-entered(t);
                     }
                 }

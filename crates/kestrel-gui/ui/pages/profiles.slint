@@ -28,9 +28,9 @@ export component ProfilesPage {
 
     VerticalLayout {
         spacing: 20px;
-        if Kestrel.profile-busy: Text {
+        if Kestrel.kbd-pending || Kestrel.logo-pending: Text {
             vertical-stretch: 0;
-            text: @tr("Apply or cancel your changes on the Performance page first.");
+            text: @tr("Apply or cancel your lighting changes first.");
             color: Theme.warn;
             wrap: word-wrap;
         }

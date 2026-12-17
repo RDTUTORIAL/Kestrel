@@ -109,25 +109,14 @@ fn controls_and_daemon_stay_in_sync() {
         app.show().unwrap();
 
         wait_for("initial profile", || checked(&app, "Balanced")).await;
-        assert!(!enabled(&app, "Apply"));
+        assert!(ElementHandle::find_by_accessible_label(&app, "Apply").next().is_none());
         click(&app, "Turbo").await;
+        wait_for("immediate Turbo", || sys.get(MODE) == "performance").await;
         click(&app, "CPU fan Max").await;
-        assert!(enabled(&app, "Apply"));
-        assert!(!enabled(&app, "Save profile"));
-        assert_eq!(sys.get(MODE), "balanced");
-        click(&app, "Cancel").await;
-        assert!(!enabled(&app, "Apply"));
-        assert!(checked(&app, "Balanced") && checked(&app, "CPU fan Auto"));
-
-        click(&app, "Turbo").await;
-        click(&app, "CPU fan Max").await;
-        click(&app, "Apply").await;
         wait_for("confirmed Turbo and Max", || {
             sys.get(MODE) == "performance"
                 && sys.get("sys/class/hwmon/hwmon4/pwm1") == "255"
                 && sys.get("sys/class/hwmon/hwmon4/pwm1_enable") == "1"
-                && !enabled(&app, "Cancel")
-                && !enabled(&app, "Apply")
                 && enabled(&app, "Save profile")
         })
         .await;
@@ -142,13 +131,6 @@ fn controls_and_daemon_stay_in_sync() {
                 slint::LogicalPosition::new(origin.x + size.width * fraction, origin.y + size.height / 2.);
             slider.drag(target, PointerEventButton::Left).await;
         }
-        // Cross a sensor refresh and check that it neither applies nor erases the draft.
-        let (tx, rx) = tokio::sync::oneshot::channel();
-        slint::Timer::single_shot(Duration::from_millis(1200), move || tx.send(()).unwrap());
-        rx.await.unwrap();
-        assert_eq!(sys.get("sys/class/hwmon/hwmon4/pwm1"), "255");
-        assert_eq!(sys.get("sys/class/hwmon/hwmon4/pwm2_enable"), "2");
-        click(&app, "Apply").await;
         wait_for("CPU below 50% and GPU above 50%", || {
             let cpu: u8 = sys.get("sys/class/hwmon/hwmon4/pwm1").parse().unwrap();
             let gpu: u8 = sys.get("sys/class/hwmon/hwmon4/pwm2").parse().unwrap();
@@ -179,9 +161,9 @@ fn controls_and_daemon_stay_in_sync() {
             assert!(!enabled(&app, "CPU fan Max") && !enabled(&app, "GPU fan Manual"));
             click(&app, "CPU fan Max").await;
             assert!(checked(&app, "CPU fan Auto"));
-            assert_eq!(sys.get(MODE), "performance");
+            let expected = if mode == "Eco" { "low-power" } else { "quiet" };
+            wait_for("immediate mode", || sys.get(MODE) == expected).await;
         }
-        click(&app, "Apply").await;
         wait_for("Quiet leaves both fans with firmware", || {
             sys.get(MODE) == "quiet"
                 && sys.get("sys/class/hwmon/hwmon4/pwm1_enable") == "2"
@@ -191,37 +173,82 @@ fn controls_and_daemon_stay_in_sync() {
         .await;
 
         click(&app, "Keyboard").await;
-        let all = ElementHandle::find_by_accessible_label(&app, "Apply to all zones").next().unwrap();
-        assert_eq!(all.accessible_enabled(), Some(false), "unknown colours cannot be copied");
+        let zone = "sys/class/leds/kestrel::kbd_zone2/multi_intensity";
+        let logo = "sys/class/leds/kestrel::logo/multi_intensity";
+        let charge = "sys/class/power_supply/BAT1/charge_control_end_threshold";
+        let effect = "sys/devices/platform/kestrel-wmi/kbd_effect";
+        let direction = "sys/devices/platform/kestrel-wmi/kbd_direction";
+        let old_logo = sys.get(logo);
+        let old_logo_effect = sys.get("sys/devices/platform/kestrel-wmi/logo_effect");
+        assert!(!enabled(&app, "Copy to all zones"));
+        click(&app, "Aurora").await;
+        assert!(enabled(&app, "Apply"));
+        assert_eq!(sys.get(zone), "0 0 0");
+        click(&app, "Cancel").await;
+        assert!(!enabled(&app, "Apply"));
         click(&app, "Zone 2").await;
         click(&app, "Zone 2 preset 7").await;
-        wait_for("cyan in zone 2", || {
-            sys.get("sys/class/leds/kestrel::kbd_zone2/multi_intensity") == "0 229 255"
+        assert!(enabled(&app, "Copy to all zones"));
+        assert!(enabled(&app, "Apply") && !enabled(&app, "Save profile"));
+        click(&app, "Logo").await;
+        assert!(!enabled(&app, "Apply"));
+        click(&app, "Logo colour preset 7").await;
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        slint::Timer::single_shot(Duration::from_millis(1200), move || tx.send(()).unwrap());
+        rx.await.unwrap();
+        assert_eq!(sys.get(logo), old_logo);
+        assert_eq!(sys.get(zone), "0 0 0");
+        click(&app, "Cancel").await;
+        assert!(!enabled(&app, "Apply"));
+        click(&app, "Logo colour preset 7").await;
+        click(&app, "Apply").await;
+        wait_for("logo alone applied", || sys.get(logo) == "0 229 255" && !enabled(&app, "Cancel")).await;
+        assert_eq!(sys.get(zone), "0 0 0");
+        click(&app, "Logo effect Neon").await;
+        assert!(enabled(&app, "Logo speed"));
+        assert!(ElementHandle::find_by_accessible_label(&app, "Logo colour preset 7").next().is_none());
+        click(&app, "Cancel").await;
+        assert!(!enabled(&app, "Logo speed"));
+        click(&app, "Keyboard").await;
+        assert!(enabled(&app, "Apply"));
+        click(&app, "Apply").await;
+        wait_for("cyan in zone 2", || sys.get(zone) == "0 229 255" && !enabled(&app, "Cancel")).await;
+        click(&app, "Keyboard effect Wave").await;
+        click(&app, "Direction Down").await;
+        assert!(checked(&app, "Direction Down"));
+        assert_ne!(sys.get(direction), "down");
+        click(&app, "Apply").await;
+        wait_for("wave down", || {
+            sys.get(effect) == "wave" && sys.get(direction) == "down" && !enabled(&app, "Cancel")
         })
         .await;
-
-        wait_for("confirmed zone can be copied", || all.accessible_enabled() == Some(true)).await;
+        click(&app, "Keyboard effect Neon").await;
         click(&app, "Logo").await;
-        click(&app, "Logo colour preset 7").await;
-        wait_for("cyan logo", || sys.get("sys/class/leds/kestrel::logo/multi_intensity") == "0 229 255")
-            .await;
-        // Disabled controls also have to ignore assistive technology actions.
-        let speed = ElementHandle::find_by_accessible_label(&app, "Logo speed").next().unwrap();
-        assert_eq!(speed.accessible_enabled(), Some(false));
-        speed.set_accessible_value("4");
-
+        click(&app, "Copy keyboard effect").await;
+        assert!(checked(&app, "Logo effect Neon"));
+        assert_eq!(sys.get(effect), "wave");
+        assert_eq!(sys.get("sys/devices/platform/kestrel-wmi/logo_effect"), old_logo_effect);
+        click(&app, "Cancel").await;
+        click(&app, "Keyboard").await;
+        assert!(checked(&app, "Keyboard effect Neon"));
+        click(&app, "Cancel").await;
+        assert!(checked(&app, "Keyboard effect Wave"));
         click(&app, "Battery").await;
         click(&app, "80%").await;
-        wait_for("charge threshold", || {
-            sys.get("sys/class/power_supply/BAT1/charge_control_end_threshold") == "80"
-        })
-        .await;
+        assert_eq!(sys.get(charge), "100");
+        assert_eq!(app.global::<Kestrel>().get_live_charge_limit(), 100);
+        click(&app, "Cancel").await;
+        assert!(!enabled(&app, "Apply"));
+        click(&app, "80%").await;
+        click(&app, "Apply").await;
+        wait_for("charge threshold", || sys.get(charge) == "80" && !enabled(&app, "Cancel")).await;
         assert_eq!(sys.get("sys/devices/platform/kestrel-wmi/logo_speed"), "1");
         click(&app, "Start").await;
         click(&app, "Cancel").await;
         assert_eq!(sys.get("sys/devices/platform/kestrel-wmi/battery_calibration"), "0");
 
         click(&app, "Profiles").await;
+        assert!(enabled(&app, "Apply studio"));
         click(&app, "Apply studio").await;
         wait_for("studio profile", || {
             sys.get(MODE) == "quiet"
@@ -242,12 +269,9 @@ fn controls_and_daemon_stay_in_sync() {
         assert!(checked(&app, "Quiet"));
         click(&app, "Turbo").await;
         click(&app, "GPU fan Max").await;
-        assert!(enabled(&app, "Apply"));
+        wait_for("immediate turbo", || sys.get(MODE) == "performance").await;
         sys.set(MODE, "balanced");
-        wait_for("external mode change", || {
-            checked(&app, "Balanced") && !checked(&app, "Quiet") && !enabled(&app, "Apply")
-        })
-        .await;
+        wait_for("external mode change", || checked(&app, "Balanced") && !checked(&app, "Quiet")).await;
 
         // NameOwnerChanged must work even while periodic refresh is paused.
         drop(timer);
@@ -265,7 +289,6 @@ fn controls_and_daemon_stay_in_sync() {
         click(&app, "Retry").await;
         wait_for("reloaded studio profile", || checked(&app, "Quiet")).await;
         click(&app, "Turbo").await;
-        click(&app, "Apply").await;
         wait_for("write after reconnect", || sys.get(MODE) == "performance").await;
         slint::quit_event_loop().unwrap();
     })

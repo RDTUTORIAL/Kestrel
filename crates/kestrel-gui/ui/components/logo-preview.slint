@@ -1,0 +1,41 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import { Kestrel } from "../state.slint";
+import { Theme } from "../theme.slint";
+import { LightCycle } from "lighting.slint";
+
+export component LogoPreview {
+    in property <bool> paused;
+    in property <int> brightness: Kestrel.logo-brightness;
+    property <float> lit: clamp(root.brightness, 0, 100) / 100
+        * (Kestrel.logo-effect == 1 ? cycle.breath : 1);
+    property <color> light: Kestrel.logo-effect == 2 ? cycle.rainbow(0) : Kestrel.logo-color;
+
+    accessible-role: image;
+    accessible-label: root.lit == 0 ? @tr("Logo off") : @tr("Logo preview");
+
+    cycle := LightCycle {
+        running: !root.paused && root.brightness > 0 && Kestrel.logo-effect != 0;
+        // Match the keyboard's 1–9 range to the logo's five speeds.
+        speed: 2 * Kestrel.logo-speed - 1;
+    }
+
+    Rectangle {
+        width: min(parent.width, parent.height);
+        height: self.width;
+        background: @radial-gradient(circle, root.light.with-alpha(0.32 * root.lit) 0%, transparent 70%);
+    }
+    Image {
+        x: (parent.width - self.width) / 2;
+        width: min(parent.width, parent.height) * 0.56;
+        height: self.width;
+        source: @image-url("../assets/emblem.svg");
+        colorize: Theme.track;
+        Image {
+            width: parent.width;
+            height: parent.height;
+            source: parent.source;
+            colorize: root.light;
+            opacity: root.lit;
+        }
+    }
+}

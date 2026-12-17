@@ -7,7 +7,7 @@ use std::{
 };
 
 use kestrel_core::{
-    Rgb, Settings, Value,
+    Rgb, Value,
     keys::{DIRECTIONS, KBD_EFFECTS, LOGO_EFFECTS},
 };
 use kestrel_hw::Hw;
@@ -17,7 +17,7 @@ use tokio::sync::mpsc::UnboundedSender;
 use crate::{
     App, Kestrel, ProfileView, ToastView, Ui, ZoneView,
     bridge::{self, Bus, Command, Event, RuleValue},
-    performance::Performance,
+    controls::{Controls, Page},
     snapshot::{self, FanMode, Snapshot, ZONES},
     telemetry::Telemetry,
 };
@@ -53,12 +53,11 @@ fn profiles(k: &Kestrel<'_>, s: &Snapshot) {
     k.set_rule_choices(VecModel::from_slice(&names));
 }
 
-fn render_performance(k: &Kestrel<'_>, p: &Performance) {
-    k.set_live_mode(p.live_mode().into());
+fn render_performance(k: &Kestrel<'_>, p: &Controls) {
+    k.set_live_mode(p.live.text("mode").unwrap_or_default().into());
     k.set_mode(p.mode().into());
     k.set_fans_locked(p.locked());
-    k.set_pending(p.pending());
-    k.set_applying(p.applying);
+    k.set_performance_pending(p.performance_pending());
     let (cpu, cpu_percent) = p.fan("fan.cpu");
     let (gpu, gpu_percent) = p.fan("fan.gpu");
     k.set_fan_cpu_mode(cpu as i32);
@@ -89,31 +88,43 @@ fn render(k: &Kestrel<'_>, s: &Snapshot) {
     k.set_modified(s.modified);
     k.set_config_error(s.config_error.as_str().into());
     k.set_skip_eco(s.rules.skip_eco_on_ac);
-    let int = |key| s.int(key).unwrap_or_default() as i32;
-    let choice = |key, list: &[&str]| list.iter().position(|v| Some(*v) == s.text(key)).unwrap_or(0) as i32;
+    k.set_live_charge_limit(s.int("battery.charge_limit").unwrap_or_default() as i32);
     k.set_fan_cpu_rpm(s.int("fan.cpu.rpm").unwrap_or(-1) as i32);
     k.set_fan_gpu_rpm(s.int("fan.gpu.rpm").unwrap_or(-1) as i32);
+    k.set_connected(true);
+}
+
+fn render_drafts(k: &Kestrel<'_>, controls: &Controls) {
+    k.set_kbd_pending(controls.pending(Page::Keyboard));
+    k.set_logo_pending(controls.pending(Page::Logo));
+    k.set_battery_pending(controls.pending(Page::Battery));
+    k.set_applying_page(controls.applying.map_or(0, |page| page as i32));
+    let int = |key| controls.value(key).and_then(Value::as_int).unwrap_or_default() as i32;
+    let choice = |key, list: &[&str]| {
+        list.iter().position(|v| Some(*v) == controls.value(key).and_then(Value::as_str)).unwrap_or(0) as i32
+    };
     k.set_kbd_brightness(int("kbd.brightness"));
     k.set_kbd_speed(int("kbd.speed"));
     k.set_kbd_direction(choice("kbd.direction", DIRECTIONS));
     k.set_kbd_timeout(int("kbd.timeout") == 30);
     k.set_kbd_effect(choice("kbd.effect", KBD_EFFECTS));
-    let effect = s.text("kbd.effect").unwrap_or("static");
+    let effect = controls.value("kbd.effect").and_then(Value::as_str).unwrap_or("static");
     k.set_kbd_uses_speed(snapshot::effect_uses_speed(effect));
     k.set_kbd_uses_direction(snapshot::effect_uses_direction(effect));
     k.set_kbd_uses_color(snapshot::effect_uses_color(effect));
-    let read_color = |key: &str| snapshot::color_of(s.state.get(key)).map(color).unwrap_or_default();
+    let read_color = |key: &str| snapshot::color_of(controls.value(key)).map(color).unwrap_or_default();
     k.set_kbd_color(read_color("kbd.color"));
-    let zones = (0..4).map(|i| zone(snapshot::zone_color(s, i, s.written_zones[i]))).collect::<Vec<_>>();
-    k.set_zones(VecModel::from_slice(&zones));
+    let zones = (0..4).map(|i| zone(controls.zone(i))).collect::<Vec<_>>();
+    // Replacing a model destroys its click targets, even mid-press.
+    if k.get_zones().iter().ne(zones.iter().cloned()) {
+        k.set_zones(VecModel::from_slice(&zones));
+    }
     k.set_logo_color(read_color("logo.color"));
     k.set_logo_brightness(int("logo.brightness"));
     k.set_logo_effect(choice("logo.effect", LOGO_EFFECTS));
     k.set_logo_speed(int("logo.speed"));
     k.set_charge_limit(int("battery.charge_limit"));
     k.set_usb_floor(int("battery.usb_floor"));
-    profiles(k, s);
-    k.set_connected(true);
 }
 
 fn sample(k: &Kestrel<'_>, sensors: &mut Telemetry) {
@@ -131,15 +142,22 @@ fn sample(k: &Kestrel<'_>, sensors: &mut Telemetry) {
     k.set_battery_status(reading.battery.map(|b| b.status).unwrap_or_default().into());
 }
 
-fn handle(app: &App, event: Event, performance: &Mutex<Performance>) {
+fn handle(app: &App, event: Event, controls: &Mutex<Controls>) {
     let k = app.global::<Kestrel>();
     let toast = match event {
         Event::Snapshot(s, refresh) => {
-            let mut p = performance.lock().unwrap();
-            let stale = p.refresh(&s, refresh);
-            render_performance(&k, &p);
-            drop(p);
-            render(&k, &s);
+            let mut state = controls.lock().unwrap();
+            if !k.get_connected()
+                || state.live.active_profile != s.active_profile
+                || state.live.profiles != s.profiles
+                || state.live.rules != s.rules
+            {
+                profiles(&k, &s);
+            }
+            let stale = state.refresh(*s, refresh);
+            render_performance(&k, &state);
+            render_drafts(&k, &state);
+            render(&k, &state.live);
             if !stale {
                 return;
             }
@@ -147,9 +165,12 @@ fn handle(app: &App, event: Event, performance: &Mutex<Performance>) {
         }
         Event::Disconnected(reason) => {
             app.global::<Ui>().set_dialog(0);
-            let mut p = performance.lock().unwrap();
-            *p = Performance::default();
-            render_performance(&k, &p);
+            let mut state = controls.lock().unwrap();
+            // Keep local drafts for explicit retry. Reconnect checks the new
+            // capabilities and active profile before enabling the editor.
+            state.disconnect();
+            render_performance(&k, &state);
+            k.set_applying_page(0);
             k.set_connected(false);
             k.set_offline_reason(reason.into());
             return;
@@ -173,27 +194,7 @@ fn handle(app: &App, event: Event, performance: &Mutex<Performance>) {
     });
 }
 
-fn edit(key: &str, value: Value, done: bool) -> Command {
-    let settings = Settings::from([(key.to_owned(), value)]);
-    if done { Command::Set(settings) } else { Command::SetSoon(settings) }
-}
-
-fn change_color(app: &App, key: &str, c: Color) {
-    let k = app.global::<Kestrel>();
-    match key {
-        "logo.color" => k.set_logo_color(c),
-        "kbd.color" => k.set_kbd_color(c),
-        _ => {
-            if let Some(i) = ZONES.iter().position(|z| *z == key) {
-                let mut zones: Vec<_> = k.get_zones().iter().collect();
-                zones[i] = ZoneView { known: true, color: c };
-                k.set_zones(VecModel::from_slice(&zones));
-            }
-        }
-    }
-}
-
-fn callbacks(app: &App, tx: UnboundedSender<Command>, performance: &Arc<Mutex<Performance>>) {
+fn callbacks(app: &App, tx: UnboundedSender<Command>, controls: &Arc<Mutex<Controls>>) {
     let k = app.global::<Kestrel>();
     let sender = || {
         let tx = tx.clone();
@@ -201,56 +202,84 @@ fn callbacks(app: &App, tx: UnboundedSender<Command>, performance: &Arc<Mutex<Pe
             let _ = tx.send(cmd);
         }
     };
-    let editor = || {
+    let editor = |render: fn(&Kestrel<'_>, &Controls)| {
         let weak = app.as_weak();
-        let performance = performance.clone();
-        move |edit: &dyn Fn(&mut Performance)| {
-            if let Some(app) = weak.upgrade() {
-                let mut p = performance.lock().unwrap();
-                edit(&mut p);
-                render_performance(&app.global::<Kestrel>(), &p);
+        let controls = controls.clone();
+        move |edit: &dyn Fn(&mut Controls)| {
+            if let Some(app) = weak.upgrade()
+                && app.global::<Kestrel>().get_connected()
+            {
+                let mut state = controls.lock().unwrap();
+                edit(&mut state);
+                render(&app.global::<Kestrel>(), &state);
             }
         }
     };
-    let update = editor();
-    k.on_set_mode(move |mode| update(&|p| p.set_mode(&mode)));
-    let update = editor();
-    k.on_set_fan(move |fan, index, percent| {
-        update(&|p| p.set_fan(&fan, FanMode::from_index(index), percent.into()));
-    });
-    let update = editor();
-    k.on_cancel_performance(move || update(&Performance::cancel));
-    let update = editor();
+    let update = editor(render_performance);
     let send = sender();
-    k.on_apply_performance(move || {
-        update(&|p| {
-            if let Some(apply) = p.apply() {
-                send(Command::ApplyPerformance(apply));
+    k.on_set_mode(move |mode| {
+        update(&|state| {
+            if let Some(settings) = state.set_mode(&mode) {
+                send(Command::Set(settings));
             }
-        });
+        })
     });
+    let update = editor(render_performance);
     let send = sender();
-    k.on_set_int(move |key, value, done| send(edit(&key, Value::Int(value.into()), done)));
-    let send = sender();
-    k.on_set_text(move |key, value| send(edit(&key, Value::str(value.as_str()), true)));
-    let weak = app.as_weak();
-    let send = sender();
-    k.on_set_color(move |key, c, done| {
-        if let Some(app) = weak.upgrade() {
-            change_color(&app, &key, c);
-            send(edit(&key, Value::str(Rgb(c.red(), c.green(), c.blue()).to_hex()), done));
+    k.on_set_fan(move |fan, index, percent, done| {
+        update(&|state| {
+            let mode = FanMode::from_index(index);
+            if let Some(settings) = state.set_fan(&fan, mode, percent.into()) {
+                send(if done || mode != FanMode::Manual {
+                    Command::Set(settings)
+                } else {
+                    Command::SetSoon(settings)
+                });
+            }
+        })
+    });
+    let update = editor(render_drafts);
+    k.on_cancel_page(move |index| {
+        if let Some(page) = Page::from_index(index) {
+            update(&|state| state.cancel(page));
         }
     });
+    let update = editor(render_drafts);
+    let send = sender();
+    k.on_apply_page(move |index| {
+        if let Some(page) = Page::from_index(index) {
+            update(&|state| {
+                if let Some(command) = state.apply(page) {
+                    send(command);
+                }
+            });
+        }
+    });
+    let update = editor(render_drafts);
+    k.on_set_int(move |key, value, _| update(&|state| state.edit(&key, Value::Int(value.into()))));
+    let update = editor(render_drafts);
+    k.on_set_text(move |key, value| update(&|state| state.edit(&key, Value::str(value.as_str()))));
+    let update = editor(render_drafts);
+    k.on_set_color(move |key, c, _| {
+        update(&|state| {
+            state.edit(&key, Value::str(Rgb(c.red(), c.green(), c.blue()).to_hex()));
+        })
+    });
     let weak = app.as_weak();
+    k.on_valid_hex(|hex| Rgb::parse_hex(&hex).is_some());
     k.on_set_color_hex(move |key, hex| {
         if let (Some(app), Some(rgb)) = (weak.upgrade(), Rgb::parse_hex(&hex)) {
             app.global::<Kestrel>().invoke_set_color(key, color(rgb), true);
         }
     });
-    let send = sender();
+    let update = editor(render_drafts);
     k.on_set_all_zones(move |c| {
-        let value = Value::str(Rgb(c.red(), c.green(), c.blue()).to_hex());
-        send(Command::Set(ZONES.map(|key| (key.to_owned(), value.clone())).into()));
+        update(&|state| {
+            let value = Value::str(Rgb(c.red(), c.green(), c.blue()).to_hex());
+            for key in ZONES {
+                state.edit(key, value.clone());
+            }
+        })
     });
     let send = sender();
     k.on_set_skip_eco(move |on| send(Command::SetRule("skip_eco_on_ac".into(), RuleValue::Flag(on))));
@@ -259,10 +288,12 @@ fn callbacks(app: &App, tx: UnboundedSender<Command>, performance: &Arc<Mutex<Pe
         send(Command::SetRule(key.to_string(), RuleValue::Name(name.to_string())))
     });
     let profile_sender = || {
-        let performance = performance.clone();
+        let weak = app.as_weak();
         let send = sender();
         move |cmd| {
-            if !performance.lock().unwrap().pending() {
+            if let Some(app) = weak.upgrade()
+                && !app.global::<Kestrel>().get_profile_busy()
+            {
                 send(cmd);
             }
         }
@@ -282,13 +313,13 @@ fn callbacks(app: &App, tx: UnboundedSender<Command>, performance: &Arc<Mutex<Pe
 /// Connect the window to the daemon. Keep the returned sensor timer alive while the window is open.
 pub fn attach(app: &App, bus_address: Option<String>, root: &Path) -> Timer {
     let weak = app.as_weak();
-    let performance = Arc::<Mutex<Performance>>::default();
-    let state = performance.clone();
+    let controls = Arc::<Mutex<Controls>>::default();
+    let state = controls.clone();
     let tx = bridge::spawn(bus_address.map_or(Bus::System, Bus::Address), move |event| {
         let state = state.clone();
         let _ = weak.upgrade_in_event_loop(move |app| handle(&app, event, &state));
     });
-    callbacks(app, tx.clone(), &performance);
+    callbacks(app, tx.clone(), &controls);
     let timer = Timer::default();
     let weak = app.as_weak();
     let mut sensors = Telemetry::new(Hw::new(root));
@@ -305,77 +336,157 @@ pub fn attach(app: &App, bus_address: Option<String>, root: &Path) -> Timer {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::Kestrel;
+    use crate::bridge::{PageResult, PerformanceWrite, Refresh};
+    use kestrel_core::Settings;
     use slint::ComponentHandle;
 
     #[test]
-    fn performance_controls_stay_local_until_apply() {
+    fn controls_write_performance_immediately_and_keep_lighting_local() {
         i_slint_backend_testing::init_integration_test_with_system_time();
         let app = App::new().unwrap();
-        let _timer = attach(&app, Some("unix:path=/nonexistent/kestrel".into()), Path::new("/nonexistent"));
         let k = app.global::<Kestrel>();
         assert!(!k.get_connected());
-        let performance = Arc::<Mutex<Performance>>::default();
-        let refresh = |s: &Snapshot| {
-            handle(
-                &app,
-                Event::Snapshot(Box::new(s.clone()), crate::performance::Refresh::Poll),
-                &performance,
-            )
+        let controls = Arc::<Mutex<Controls>>::default();
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        callbacks(&app, tx, &controls);
+        let refresh =
+            |s: &Snapshot, refresh| handle(&app, Event::Snapshot(Box::new(s.clone()), refresh), &controls);
+        let mut snap = Snapshot {
+            state: Settings::from([
+                ("mode".into(), Value::str("balanced")),
+                ("fan.cpu".into(), Value::str("auto")),
+                ("fan.gpu.rpm".into(), Value::Int(0)),
+                ("kbd.brightness".into(), Value::Int(50)),
+                ("kbd.effect".into(), Value::str("static")),
+                ("kbd.zone1".into(), Value::str("#000000")),
+                ("logo.color".into(), Value::str("#ff0000")),
+                ("battery.charge_limit".into(), Value::Int(100)),
+            ]),
+            active_profile: "daily".into(),
+            ..Default::default()
         };
-        let mut snap = Snapshot::default();
-        snap.state.insert("fan.gpu.rpm".into(), Value::Int(0));
-        refresh(&snap);
+        snap.capabilities = snap.state.keys().cloned().collect();
+        refresh(&snap, Refresh::default());
         assert_eq!(k.get_fan_cpu_rpm(), -1, "sensor missing");
         assert_eq!(k.get_fan_gpu_rpm(), 0, "fan stopped");
+        // Polls during a press must preserve the repeater handling its release.
+        let zones = k.get_zones();
+        let profiles = k.get_profiles();
+        refresh(&snap, Refresh::default());
+        assert!(zones == k.get_zones());
+        assert!(profiles == k.get_profiles());
 
-        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
-        callbacks(&app, tx, &performance);
-        snap.capabilities = vec!["mode".into(), "fan.cpu".into()];
-        snap.state.insert("mode".into(), Value::str("balanced"));
-        snap.state.insert("fan.cpu".into(), Value::str("auto"));
-        refresh(&snap);
         k.invoke_set_mode("turbo".into());
-        k.invoke_set_fan("cpu".into(), 1, 34);
-        k.invoke_set_fan("cpu".into(), 1, 70);
+        let write = |revision, key: &str, value| PerformanceWrite {
+            profile: "daily".into(),
+            revision,
+            settings: Settings::from([(key.into(), value)]),
+        };
+        assert_eq!(rx.try_recv(), Ok(Command::Set(write(1, "mode", Value::str("turbo")))));
+        assert_eq!(k.get_mode(), "turbo");
+        assert_eq!(k.get_live_mode(), "balanced");
+        k.invoke_set_fan("cpu".into(), 1, 34, true);
+        assert_eq!(rx.try_recv(), Ok(Command::Set(write(2, "fan.cpu", Value::Int(34)))));
+        k.invoke_set_fan("cpu".into(), 1, 70, false);
+        assert_eq!(rx.try_recv(), Ok(Command::SetSoon(write(3, "fan.cpu", Value::Int(70)))));
+        refresh(&snap, Refresh::default());
+        assert_eq!(k.get_fan_cpu_percent(), 70);
+        k.invoke_set_fan("cpu".into(), 1, 70, true);
+        assert_eq!(rx.try_recv(), Ok(Command::Set(write(4, "fan.cpu", Value::Int(70)))));
         k.invoke_apply_profile("studio".into());
         k.invoke_save_profile("daily".into());
-        assert!(rx.is_empty(), "edits stay local and block profile changes");
-        snap.state.insert("fan.cpu.rpm".into(), Value::Int(2100));
-        refresh(&snap);
-        assert_eq!(k.get_fan_cpu_rpm(), 2100);
-        assert_eq!(k.get_mode(), "turbo");
-        assert_eq!(k.get_fan_cpu_percent(), 70);
+        assert!(rx.is_empty(), "pending performance blocks both profile actions");
+        refresh(&snap, Refresh { performance: Some(4), ..Default::default() });
+        assert!(!k.get_profile_busy());
         k.invoke_set_int("kbd.brightness".into(), 45, true);
-        assert_eq!(rx.try_recv(), Ok(edit("kbd.brightness", Value::Int(45), true)));
-        assert_eq!(k.get_live_mode(), "balanced");
-        k.invoke_apply_performance();
-        k.invoke_apply_performance();
-        assert!(k.get_applying());
-        let Command::ApplyPerformance(apply) = rx.try_recv().unwrap() else { panic!("expected Apply") };
+        assert!(rx.is_empty(), "keyboard changes wait for Apply");
+        k.invoke_apply_profile("studio".into());
+        k.invoke_save_profile("daily".into());
+        k.invoke_set_text("kbd.effect".into(), "wave".into());
+        k.invoke_set_color_hex("logo.color".into(), "#00ff00".into());
+        k.invoke_set_int("battery.charge_limit".into(), 80, true);
+        assert!(rx.is_empty(), "edits stay local and block profile changes");
+
+        snap.state.insert("fan.cpu.rpm".into(), Value::Int(2100));
+        snap.state.insert("mode".into(), Value::str("turbo"));
+        refresh(&snap, Refresh::default());
+        assert_eq!(k.get_live_mode(), "turbo");
+        assert_eq!(k.get_fan_cpu_rpm(), 2100);
+        assert_eq!(k.get_kbd_brightness(), 45);
+        assert!(k.get_kbd_uses_speed() && k.get_kbd_uses_direction() && !k.get_kbd_uses_color());
+        assert_eq!(k.get_logo_color(), Color::from_rgb_u8(0, 255, 0));
+        assert_eq!(k.get_charge_limit(), 80);
+        assert_eq!(k.get_live_charge_limit(), 100, "status displays the active limit");
+        assert!(k.invoke_valid_hex("#00fF00".into()));
+        assert!(!k.invoke_valid_hex("#00gg00".into()));
+        assert!(k.get_kbd_pending() && k.get_logo_pending() && k.get_battery_pending());
+
+        k.invoke_cancel_page(2);
+        assert_eq!(k.get_logo_color(), Color::from_rgb_u8(255, 0, 0));
+        assert!(!k.get_logo_pending());
+        k.invoke_apply_page(1);
+        k.invoke_apply_page(1);
+        assert_eq!(k.get_applying_page(), 1);
         assert_eq!(
-            apply.settings,
-            Settings::from([("mode".into(), Value::str("turbo")), ("fan.cpu".into(), Value::Int(70)),])
+            rx.try_recv(),
+            Ok(Command::ApplyPage {
+                profile: Some("daily".into()),
+                settings: Settings::from([
+                    ("kbd.brightness".into(), Value::Int(45)),
+                    ("kbd.effect".into(), Value::str("wave")),
+                ]),
+            })
         );
         assert!(rx.is_empty());
-        handle(&app, Event::SettingFailed("fan.cpu".into(), "denied".into()), &performance);
-        snap.state.insert("mode".into(), Value::str("turbo"));
-        handle(
-            &app,
-            Event::Snapshot(Box::new(snap.clone()), crate::performance::Refresh::Applied),
-            &performance,
+        handle(&app, Event::SettingFailed("kbd.effect".into(), "denied".into()), &controls);
+        snap.state.insert("kbd.brightness".into(), Value::Int(45));
+        refresh(&snap, Refresh { page: Some(PageResult::Readback), ..Default::default() });
+        assert_eq!(k.get_toasts().row_data(0).unwrap().key, "kbd.effect");
+        assert_eq!(k.get_applying_page(), 0);
+        assert!(k.get_kbd_pending());
+        k.invoke_apply_page(1);
+        assert_eq!(
+            rx.try_recv(),
+            Ok(Command::ApplyPage {
+                profile: Some("daily".into()),
+                settings: Settings::from([("kbd.effect".into(), Value::str("wave"))]),
+            })
         );
-        assert_eq!(k.get_toasts().row_data(0).unwrap().key, "fan.cpu");
-        assert!(!k.get_applying());
-        assert!(k.get_pending());
-        k.invoke_cancel_performance();
-        assert_eq!(k.get_mode(), "turbo");
-        assert_eq!(k.get_fan_cpu_mode(), 0);
-        assert!(!k.get_pending());
-        k.invoke_set_mode("balanced".into());
+        snap.state.insert("kbd.effect".into(), Value::str("wave"));
+        refresh(&snap, Refresh { page: Some(PageResult::Readback), ..Default::default() });
+        assert!(!k.get_kbd_pending());
+        k.invoke_apply_profile("studio".into());
+        assert_eq!(rx.try_recv(), Ok(Command::ApplyProfile("studio".into())), "battery is global");
+
+        k.invoke_set_text("kbd.effect".into(), "static".into());
+        k.invoke_set_color_hex("kbd.zone1".into(), "#000000".into());
+        assert!(k.get_zones().row_data(0).unwrap().known);
         snap.active_profile = "studio".into();
-        refresh(&snap);
-        assert!(!k.get_pending());
+        refresh(&snap, Refresh::default());
+        assert!(!k.get_kbd_pending());
+        assert!(!k.get_zones().row_data(0).unwrap().known);
         assert_eq!(k.get_toasts().row_data(1).map(|t| t.kind), Some(3));
+        k.invoke_apply_page(3);
+        assert_eq!(
+            rx.try_recv(),
+            Ok(Command::ApplyPage {
+                profile: None,
+                settings: Settings::from([("battery.charge_limit".into(), Value::Int(80))]),
+            })
+        );
+
+        handle(&app, Event::Disconnected("service gone".into()), &controls);
+        assert!(!k.get_connected());
+        assert_eq!(k.get_applying_page(), 0);
+        k.invoke_apply_page(3);
+        refresh(&snap, Refresh::default());
+        assert!(rx.is_empty(), "no automatic replay after reconnect");
+        assert!(k.get_battery_pending(), "an interrupted Apply can be retried");
+        k.invoke_apply_page(3);
+        assert!(matches!(rx.try_recv(), Ok(Command::ApplyPage { profile: None, .. })));
+        snap.state.insert("battery.charge_limit".into(), Value::Int(80));
+        refresh(&snap, Refresh { page: Some(PageResult::Readback), ..Default::default() });
+        assert_eq!(k.get_live_charge_limit(), 80);
+        assert!(!k.get_battery_pending());
     }
 }

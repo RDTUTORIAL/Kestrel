@@ -11,14 +11,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     })))?;
     let app = App::new()?;
     let mut args = std::env::args().skip(1);
-    let dir =
-        std::path::PathBuf::from(args.next().expect("screenshot OUTPUT_DIR [en|id] [small|tiled|large]"));
+    let dir = std::path::PathBuf::from(
+        args.next().expect("screenshot OUTPUT_DIR [en|id] [small|minimum|tiled|large]"),
+    );
     std::fs::create_dir_all(&dir)?;
     slint::select_bundled_translation(&args.next().unwrap_or_else(|| "en".into()))?;
     let size = match args.next().as_deref() {
         Some("large") => (1808, 1138),
         Some("small") => (1100, 700),
         Some("tiled") => (908, 1158),
+        Some("minimum") => (900, 700),
         _ => (1280, 800),
     };
     app.show()?;
@@ -41,8 +43,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     k.set_has_charge_limit(true);
     k.set_has_usb_floor(true);
     k.set_mode("turbo".into());
-    k.set_live_mode("balanced".into());
-    k.set_pending(true);
+    k.set_live_mode("turbo".into());
+    k.set_kbd_uses_speed(true);
+    k.set_kbd_uses_direction(true);
+    k.set_kbd_effect(3);
+    k.set_logo_effect(2);
     k.set_fan_cpu_mode(1);
     k.set_fan_cpu_percent(58);
     k.set_fan_gpu_mode(1);
@@ -75,6 +80,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     k.set_battery_percent(80);
     k.set_battery_status("Not charging".into());
     k.set_charge_limit(80);
+    k.set_live_charge_limit(80);
     k.set_active_profile("Gaming".into());
     k.set_profile_names(["Gaming".into()].into());
     k.set_rule_choices(["".into(), "Gaming".into()].into());
@@ -88,11 +94,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }]
         .into(),
     );
-    k.set_connected(true);
     for (i, name) in
-        ["performance", "keyboard", "logo", "battery", "profiles", "quiet", "offline"].iter().enumerate()
+        ["performance", "keyboard", "logo", "battery", "profiles", "quiet", "offline", "zones", "breathing"]
+            .iter()
+            .enumerate()
     {
-        k.set_pending(i == 0);
+        k.set_connected(*name != "offline");
+        k.set_kbd_pending(i == 1);
+        k.set_logo_pending(i == 2);
+        k.set_battery_pending(i == 3);
         if *name == "quiet" {
             app.global::<Ui>().set_page(0);
             k.set_mode("quiet".into());
@@ -102,9 +112,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             k.set_fan_gpu_mode(0);
             k.set_fan_cpu_rpm(1700);
             k.set_fan_gpu_rpm(0);
-        } else if *name == "offline" {
-            k.set_connected(false);
-        } else {
+        } else if *name == "zones" {
+            k.set_kbd_effect(0);
+            k.set_kbd_uses_speed(false);
+            k.set_kbd_uses_direction(false);
+            app.global::<Ui>().set_page(1);
+        } else if *name == "breathing" {
+            k.set_logo_effect(1);
+            k.set_kbd_effect(1);
+            app.global::<Ui>().set_page(2);
+        } else if *name != "offline" {
             app.global::<Ui>().set_page(i as i32);
         }
         slint::platform::update_timers_and_animations();

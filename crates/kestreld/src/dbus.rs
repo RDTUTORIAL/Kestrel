@@ -4,7 +4,10 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use kestrel_core::{Settings, Value, keys::FAN_KEYS};
+use kestrel_core::{
+    Settings, Value,
+    keys::{self, Scope},
+};
 use zbus::message::Header;
 use zbus::object_server::SignalEmitter;
 use zbus::zvariant::{OwnedValue, Value as ZValue};
@@ -153,8 +156,8 @@ impl KestrelIface {
         #[zbus(header)] hdr: Header<'_>,
         #[zbus(connection)] conn: &Connection,
     ) -> Result<HashMap<String, String>, KError> {
-        let performance = settings.contains_key("mode") || FAN_KEYS.iter().any(|k| settings.contains_key(*k));
-        let expected = performance.then(|| self.ctx.daemon.performance_context());
+        let profile_edit = settings.keys().any(|k| keys::def(k).is_some_and(|d| d.scope == Scope::Profile));
+        let expected = profile_edit.then(|| self.ctx.daemon.write_context());
         self.ctx.authorize(conn, &hdr).await?;
         let report = self.ctx.daemon.set_checked(&from_map(&settings)?, expected)?;
         emit_changed(conn).await;

@@ -62,20 +62,30 @@ Open **Kestrel** from the application menu or run `kestrel`. The app follows
 the system language. Try `LANGUAGE=id kestrel` for Indonesian. It uses the
 same system D-Bus and polkit checks as the CLI. Never run the GUI with sudo.
 
-On **Performance**, choose a mode and set each available fan to Auto, Manual
-or Max. Manual reveals a percentage slider. **Apply** sends the edits together.
-**Cancel** discards them. The active mode and sensor readings stay live as you edit.
-Quiet and Eco put both fans under firmware control. RPM can still vary with
-temperature. The mode key preference takes effect immediately.
+On **Performance**, mode and fan changes take effect immediately. Choose
+Auto, Manual or Max for each supported fan. Manual reveals a speed slider.
+Quiet and Eco return both fans to firmware control. RPM can still vary with
+temperature. The mode key preference also takes effect immediately.
 
-Use **Save profile** to keep the applied settings. To switch profiles, apply or
-cancel pending changes first. Use the matching daemon build for enforcement
-outside the GUI, including the mode key, command line and resume. Older Quiet
-and Eco profiles with fixed fan speeds load with automatic cooling.
+**Keyboard**, **Logo** and **Battery** each keep a separate draft as you
+navigate. **Apply** sends changes on the current page. **Cancel** restores
+its last reading. Battery thresholds persist separately. Calibration requires
+its own confirmation and starts independently of Apply.
 
-The keyboard preview hatches zones whose colours are unknown. Select a zone
-and use a preset or enter a hex value such as `#00e5ff`. Changes are live.
-Battery settings persist separately.
+Choose **Static** to edit the four keyboard zones individually or copy one
+colour to all zones. Aurora, Sunset and Ocean fill all four zones at once.
+Hatching indicates unknown colours. Pick a swatch, use
+the RGB sliders or enter a hex value such as `#00e5ff`. Choose **Wave** for
+direction controls. The other effects use firmware-defined motion. Logo
+supports Static, Breathing and Neon. **Copy keyboard effect** copies a
+Breathing or Neon preview once, scaling the speed to the logo’s range.
+Apply each page separately. Animated previews approximate the
+effects locally. Pausing a preview leaves the hardware running.
+
+Use **Save profile** to keep the applied settings. Apply or cancel lighting
+drafts before saving or switching profiles. Use the matching daemon build
+for enforcement outside the GUI, including the mode key, command line and
+resume. Older Quiet and Eco profiles load with automatic cooling.
 
 ## Usage
 

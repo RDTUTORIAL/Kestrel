@@ -63,6 +63,8 @@ fn tiled_window_keeps_rightmost_controls_in_reach() {
     k.set_has_kbd_effect(true);
     k.set_has_kbd_zones(true);
     k.set_has_kbd_direction(true);
+    k.set_kbd_effect(3);
+    k.set_kbd_uses_direction(true);
     k.set_connected(true);
     for (page, label) in [(0, "Turbo"), (1, "Direction Down"), (3, "100%")] {
         app.global::<Ui>().set_page(page);
@@ -85,11 +87,31 @@ fn both_manual_tracks_and_apply_fit_desktop_and_tiled_windows() {
     k.set_has_fan_gpu(true);
     k.set_fan_cpu_mode(1);
     k.set_fan_gpu_mode(1);
-    k.set_pending(true);
+    k.set_has_kbd_effect(true);
+    k.set_has_kbd_zones(true);
+    k.set_has_kbd_brightness(true);
+    k.set_has_kbd_timeout(true);
+    k.set_has_logo_effect(true);
+    k.set_has_logo_color(true);
+    k.set_has_logo_speed(true);
+    k.set_has_charge_limit(true);
     k.set_connected(true);
     for (width, height) in [(900, 700), (1100, 700), (1280, 800), (908, 960), (908, 1158)] {
         app.window().set_size(PhysicalSize::new(width, height));
-        for label in ["Kecepatan Kipas CPU", "Kecepatan Kipas GPU", "Terapkan", "Batal"] {
+        for (page, label) in [
+            (0, "Kecepatan Kipas CPU"),
+            (0, "Kecepatan Kipas GPU"),
+            (1, "Zona 1 B"),
+            (1, "Mati setelah 30 dtk tanpa aktivitas"),
+            (1, "Terapkan"),
+            (1, "Batal"),
+            (2, "Warna logo B"),
+            (2, "Terapkan"),
+            (2, "Batal"),
+            (3, "Terapkan"),
+            (3, "Batal"),
+        ] {
+            app.global::<Ui>().set_page(page);
             let control = ElementHandle::find_by_accessible_label(&app, label)
                 .next()
                 .unwrap_or_else(|| panic!("missing {label}"));
@@ -99,6 +121,9 @@ fn both_manual_tracks_and_apply_fit_desktop_and_tiled_windows() {
                 pos.x >= 0. && pos.x + size.width <= width as f32 && pos.y + size.height <= height as f32,
                 "{width}x{height}: {label} at {pos:?}, {size:?}"
             );
+            if page != 0 && !matches!(label, "Terapkan" | "Batal") {
+                assert!(pos.y + size.height <= height as f32 - 70., "{label} behind the footer");
+            }
             if label.starts_with("Kecepatan") {
                 assert!(size.width >= 290., "{label} too narrow: {size:?}");
             }

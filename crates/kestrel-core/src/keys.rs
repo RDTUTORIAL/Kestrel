@@ -45,7 +45,6 @@ pub const KEYS: &[KeyDef] = &[
     key("fan.cpu", Kind::Fan, Scope::Profile),
     key("fan.gpu", Kind::Fan, Scope::Profile),
     key("kbd.brightness", Kind::Range(0, 100), Scope::Profile),
-    key("kbd.effect", Kind::Choice(KBD_EFFECTS), Scope::Profile),
     key("kbd.speed", Kind::Range(1, 9), Scope::Profile),
     key("kbd.direction", Kind::Choice(DIRECTIONS), Scope::Profile),
     key("kbd.color", Kind::Color, Scope::Profile),
@@ -53,6 +52,8 @@ pub const KEYS: &[KeyDef] = &[
     key("kbd.zone2", Kind::Color, Scope::Profile),
     key("kbd.zone3", Kind::Color, Scope::Profile),
     key("kbd.zone4", Kind::Color, Scope::Profile),
+    // Zone writes switch the driver to Static. Restore the selected effect last.
+    key("kbd.effect", Kind::Choice(KBD_EFFECTS), Scope::Profile),
     key("kbd.timeout", Kind::OneOf(&[0, 30]), Scope::Profile),
     key("logo.color", Kind::Color, Scope::Profile),
     key("logo.brightness", Kind::Range(0, 100), Scope::Profile),
@@ -137,6 +138,15 @@ pub fn normalize_profile_fans(settings: &mut Settings) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn saved_keyboard_effect_follows_all_zone_writes() {
+        // The driver's kbd_zone_set switches back to Static on each zone write.
+        let index = |name: &str| KEYS.iter().position(|key| key.name == name).unwrap();
+        for zone in ["kbd.zone1", "kbd.zone2", "kbd.zone3", "kbd.zone4"] {
+            assert!(index(zone) < index("kbd.effect"), "{zone} resets the selected effect");
+        }
+    }
 
     fn ok(k: &str, v: Value) -> Value {
         validate(k, &v).unwrap()

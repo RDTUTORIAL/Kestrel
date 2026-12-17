@@ -14,10 +14,9 @@ use tokio::time::{Instant, sleep, sleep_until};
 use zbus::Connection;
 use zbus::zvariant::Value as ZValue;
 
-use crate::performance::{Apply, Refresh};
 use crate::snapshot::{RuleView, Snapshot};
 
-/// Slider and colour edits are sent once input has paused this long.
+/// Manual fan slider edits are sent once input has paused this long.
 pub const DEBOUNCE: Duration = Duration::from_millis(150);
 
 const RETRY: Duration = Duration::from_secs(3);
@@ -31,12 +30,23 @@ pub enum Bus {
 }
 
 #[derive(Clone, Debug, PartialEq)]
+pub struct PerformanceWrite {
+    pub profile: String,
+    pub revision: u64,
+    pub settings: Settings,
+}
+
+#[derive(Clone, Debug, PartialEq)]
 pub enum Command {
     /// Send now.
-    Set(Settings),
+    Set(PerformanceWrite),
     /// Send after `DEBOUNCE` without further edits; later values replace earlier ones.
-    SetSoon(Settings),
-    ApplyPerformance(Apply),
+    SetSoon(PerformanceWrite),
+    /// Only profile-scoped settings require checking the active profile.
+    ApplyPage {
+        profile: Option<String>,
+        settings: Settings,
+    },
     ApplyProfile(String),
     SaveProfile(String),
     DeleteProfile(String),
@@ -54,6 +64,21 @@ pub enum RuleValue {
     Flag(bool),
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum PageResult {
+    Readback,
+    Stale,
+    BatteryFailed,
+}
+
+/// A single read can acknowledge both a page and the latest performance change.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Refresh {
+    pub page: Option<PageResult>,
+    pub performance: Option<u64>,
+    pub stale: bool,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Event {
     Snapshot(Box<Snapshot>, Refresh),
@@ -68,14 +93,25 @@ pub enum Event {
 /// Collects edits until input pauses.
 #[derive(Debug, Default)]
 pub struct Debouncer {
-    pending: Settings,
+    pending: Option<PerformanceWrite>,
     deadline: Option<Instant>,
 }
 
 impl Debouncer {
-    pub fn add(&mut self, s: Settings, now: Instant) {
-        self.pending.extend(s);
+    /// Merge only positions for the same profile. Returns true if an old edit was dropped.
+    pub fn add(&mut self, mut write: PerformanceWrite, now: Instant) -> bool {
+        let mut stale = false;
+        if let Some(mut previous) = self.pending.take() {
+            if previous.profile == write.profile {
+                previous.settings.append(&mut write.settings);
+                write.settings = previous.settings;
+            } else {
+                stale = true;
+            }
+        }
+        self.pending = Some(write);
         self.deadline = Some(now + DEBOUNCE);
+        stale
     }
 
     pub fn deadline(&self) -> Option<Instant> {
@@ -83,20 +119,17 @@ impl Debouncer {
     }
 
     /// The pending edits, if the pause has passed.
-    pub fn take_due(&mut self, now: Instant) -> Option<Settings> {
+    pub fn take_due(&mut self, now: Instant) -> Option<PerformanceWrite> {
         match self.deadline {
-            Some(d) if now >= d => {
-                self.deadline = None;
-                Some(std::mem::take(&mut self.pending))
-            }
+            Some(d) if now >= d => self.take_all(),
             _ => None,
         }
     }
 
     /// The pending edits regardless of time (before an immediate command).
-    pub fn take_all(&mut self) -> Option<Settings> {
+    pub fn take_all(&mut self) -> Option<PerformanceWrite> {
         self.deadline = None;
-        (!self.pending.is_empty()).then(|| std::mem::take(&mut self.pending))
+        self.pending.take()
     }
 }
 
@@ -195,16 +228,16 @@ async fn session(
     let mut profiles = Vec::new();
     let mut written_zones = [false; 4];
     let initial = read(&proxy, &mut profiles, true, written_zones).await.map_err(gone)?;
-    on_event(Event::Snapshot(Box::new(initial), Refresh::Poll));
+    on_event(Event::Snapshot(Box::new(initial), Refresh::default()));
     let mut debounce = Debouncer::default();
-    let mut refresh = Refresh::Poll;
+    let mut refresh = Refresh::default();
     loop {
         let mut full = tokio::select! {
             _ = owners.next() => return Err(String::new()),
             Some(_) = changes.next() => true,
             _ = sleep_until(debounce.deadline().unwrap_or_else(Instant::now)), if debounce.deadline().is_some() => {
-                if let Some(s) = debounce.take_due(Instant::now()) {
-                    call(on_event, set(&proxy, &s, &mut written_zones).await)?;
+                if let Some(write) = debounce.take_due(Instant::now()) {
+                    performance(&proxy, write, &mut refresh, on_event).await?;
                 }
                 false
             }
@@ -212,36 +245,41 @@ async fn session(
                 let Some(cmd) = cmd else { return Ok(()) };
                 match cmd {
                     Command::Refresh => false,
-                    Command::SetSoon(s) => {
-                        debounce.add(s, Instant::now());
+                    Command::SetSoon(write) => {
+                        refresh.stale |= debounce.add(write, Instant::now());
                         continue;
                     }
-                    Command::Set(mut settings) => {
-                        // A release supersedes earlier slider positions. Send other pending keys too.
-                        if let Some(mut pending) = debounce.take_all() {
-                            pending.append(&mut settings);
-                            settings = pending;
-                        }
-                        call(on_event, set(&proxy, &settings, &mut written_zones).await)?;
-                        true
-                    }
                     other => {
-                        if let Some(s) = debounce.take_all() {
-                            call(on_event, set(&proxy, &s, &mut written_zones).await)?;
-                        }
-                        if let Command::ApplyPerformance(apply) = other {
-                            // Another client may have changed the running profile or mode
-                            // while this command was queued. Never intentionally overwrite it.
-                            if proxy.active_profile().await.map_err(gone)? != apply.profile
-                                || proxy.mode().await.map_err(gone)? != apply.mode
-                            {
-                                refresh = Refresh::Stale;
-                            } else {
-                                call(on_event, set(&proxy, &apply.settings, &mut written_zones).await)?;
-                                refresh = Refresh::Applied;
+                        // A release supersedes previous positions. Flush pending
+                        // performance edits before all other immediate actions.
+                        let next = match other {
+                            Command::Set(write) => {
+                                refresh.stale |= debounce.add(write, Instant::now());
+                                None
                             }
-                        } else {
-                            call(on_event, command(&proxy, other).await)?;
+                            command => Some(command),
+                        };
+                        if let Some(write) = debounce.take_all() {
+                            performance(&proxy, write, &mut refresh, on_event).await?;
+                        }
+                        match next {
+                            Some(Command::ApplyPage { profile, settings }) => {
+                                if let Some(expected) = &profile
+                                    && proxy.active_profile().await.map_err(gone)? != *expected
+                                {
+                                    refresh.page = Some(PageResult::Stale);
+                                } else {
+                                    let result = set(&proxy, &settings, &mut written_zones).await;
+                                    refresh.page = Some(if profile.is_none() && result.is_err() {
+                                        PageResult::BatteryFailed
+                                    } else {
+                                        PageResult::Readback
+                                    });
+                                    call(on_event, result)?;
+                                }
+                            }
+                            Some(cmd) => call(on_event, command(&proxy, cmd).await)?,
+                            None => {}
                         }
                         true
                     }
@@ -259,6 +297,20 @@ async fn session(
             on_event(Event::Snapshot(Box::new(snap), std::mem::take(&mut refresh)));
         }
     }
+}
+
+async fn performance(
+    proxy: &DaemonProxy<'_>,
+    write: PerformanceWrite,
+    refresh: &mut Refresh,
+    on_event: &impl Fn(Event),
+) -> Result<(), String> {
+    refresh.performance = Some(write.revision);
+    if proxy.active_profile().await.map_err(|e| e.to_string())? != write.profile {
+        refresh.stale = true;
+        return Ok(());
+    }
+    call(on_event, proxy.set(to_dbus(&write.settings)).await.map(failures))
 }
 
 /// Keys that were not applied, with the daemon's report for each.
@@ -307,7 +359,7 @@ async fn set(proxy: &DaemonProxy<'_>, s: &Settings, written: &mut [bool; 4]) -> 
 async fn command(proxy: &DaemonProxy<'_>, cmd: Command) -> zbus::Result<Failures> {
     let none = |r: zbus::Result<()>| r.map(|()| Failures::new());
     match cmd {
-        Command::Set(_) | Command::SetSoon(_) | Command::ApplyPerformance(_) | Command::Refresh => {
+        Command::Set(_) | Command::SetSoon(_) | Command::ApplyPage { .. } | Command::Refresh => {
             unreachable!("handled by session")
         }
         Command::ApplyProfile(n) => proxy.apply_profile(&n).await.map(failures),
@@ -367,8 +419,12 @@ async fn read(
 mod tests {
     use super::*;
 
-    fn one(k: &str, v: i64) -> Settings {
-        Settings::from([(k.to_string(), Value::Int(v))])
+    fn write(profile: &str, revision: u64, key: &str, speed: i64) -> PerformanceWrite {
+        PerformanceWrite {
+            profile: profile.into(),
+            revision,
+            settings: Settings::from([(key.into(), Value::Int(speed))]),
+        }
     }
 
     #[test]
@@ -376,17 +432,27 @@ mod tests {
         let t0 = Instant::now();
         let mut d = Debouncer::default();
         assert_eq!(d.take_due(t0), None);
-        d.add(one("kbd.brightness", 10), t0);
-        d.add(one("kbd.brightness", 40), t0 + Duration::from_millis(100));
-        d.add(one("logo.brightness", 5), t0 + Duration::from_millis(120));
+        d.add(write("daily", 1, "fan.cpu", 10), t0);
+        d.add(write("daily", 2, "fan.cpu", 40), t0 + Duration::from_millis(100));
+        d.add(write("daily", 3, "fan.gpu", 5), t0 + Duration::from_millis(120));
         assert_eq!(d.take_due(t0 + Duration::from_millis(200)), None, "pause not over");
         let due = d.take_due(t0 + Duration::from_millis(270)).unwrap();
-        assert_eq!(due["kbd.brightness"], Value::Int(40));
-        assert_eq!(due["logo.brightness"], Value::Int(5));
+        assert_eq!(due.profile, "daily");
+        assert_eq!(due.revision, 3);
+        assert_eq!(due.settings["fan.cpu"], Value::Int(40));
+        assert_eq!(due.settings["fan.gpu"], Value::Int(5));
         assert_eq!(d.deadline(), None);
         assert_eq!(d.take_all(), None);
-        d.add(one("kbd.speed", 3), t0);
-        assert_eq!(d.take_all(), Some(one("kbd.speed", 3)));
+    }
+
+    #[test]
+    fn release_supersedes_old_positions_without_merging_profiles() {
+        let mut d = Debouncer::default();
+        let now = Instant::now();
+        d.add(write("daily", 1, "fan.cpu", 40), now);
+        assert!(d.add(write("studio", 2, "fan.gpu", 80), now), "old profile discarded");
+        assert!(!d.add(write("studio", 3, "fan.gpu", 90), now));
+        assert_eq!(d.take_all(), Some(write("studio", 3, "fan.gpu", 90)));
     }
 
     #[test]

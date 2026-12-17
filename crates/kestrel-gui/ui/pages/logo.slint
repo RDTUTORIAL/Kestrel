@@ -1,42 +1,70 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { Theme } from "../theme.slint";
 import { Kestrel, Names } from "../state.slint";
-import { GlassPanel, Caption } from "../components/glass-panel.slint";
+import { GlassPanel } from "../components/glass-panel.slint";
 import { ColorEditor } from "../components/color-editor.slint";
 import { NeonSlider } from "../components/neon-slider.slint";
+import { NeonButton } from "../components/neon-button.slint";
 import { Segmented } from "../components/segmented.slint";
+import { LogoPreview } from "../components/logo-preview.slint";
+
+component Heading inherits Text {
+    font-size: 16px;
+    font-weight: 600;
+    color: Theme.text;
+    vertical-alignment: center;
+}
 
 export component LogoPage {
-    property <bool> off: Kestrel.logo-brightness == 0;
+    in property <length> available-width;
+    property <int> brightness: Kestrel.has-logo-brightness ? Kestrel.logo-brightness : 100;
+    property <bool> paused;
+    property <[string]> effects: [@tr("Static"), @tr("Breathing"), @tr("Neon")];
     HorizontalLayout {
-        spacing: 20px;
+        spacing: 16px;
         GlassPanel {
-            horizontal-stretch: 1;
-            min-height: 420px;
-            accessible-role: image;
-            accessible-label: root.off ? @tr("Logo off") : @tr("Logo preview");
-            Rectangle {
-                width: min(parent.width, parent.height) * 0.6;
-                height: self.width;
-                border-radius: self.width / 2;
-                background: root.off ? transparent : @radial-gradient(circle, Kestrel.logo-color.with-alpha(0.22 * Kestrel.logo-brightness / 100) 0%, transparent 70%);
-            }
-            Image {
-                x: (parent.width - self.width) / 2;
-                width: min(parent.width, parent.height) * 0.45;
-                height: self.width;
-                source: @image-url("../assets/emblem.svg");
-                colorize: root.off ? Theme.text-3 : Kestrel.logo-color;
-                opacity: root.off ? 0.5 : 0.35 + 0.65 * Kestrel.logo-brightness / 100;
-            }
-            if root.off: Text {
-                y: parent.height - 64px;
-                text: @tr("OFF");
-                font-family: Theme.heading;
-                font-weight: 700;
-                font-size: 22px;
-                letter-spacing: 3px;
-                color: Theme.text-3;
+            width: min(540px, root.available-width * 0.43);
+            min-height: 380px;
+            VerticalLayout {
+                padding: 20px;
+                spacing: 14px;
+                HorizontalLayout {
+                    height: 38px;
+                    Heading {
+                        horizontal-stretch: 1;
+                        text: root.brightness == 0 ? @tr("Lights off") : root.effects[Kestrel.logo-effect];
+                    }
+                    if Kestrel.logo-effect != 0 && root.brightness > 0: NeonButton {
+                        text: root.paused ? @tr("Resume preview") : @tr("Pause preview");
+                        clicked => { root.paused = !root.paused; }
+                    }
+                }
+                LogoPreview {
+                    brightness: root.brightness;
+                    vertical-stretch: 1;
+                    paused: root.paused;
+                }
+                // Copy the preview once. The two pages keep independent drafts.
+                if Kestrel.has-logo-effect && Kestrel.has-kbd-effect && (Kestrel.kbd-effect == 1 || Kestrel.kbd-effect == 2): NeonButton {
+                    text: @tr("Copy keyboard effect");
+                    clicked => {
+                        root.paused = false;
+                        Kestrel.set-text("logo.effect", Names.logo-effects[Kestrel.kbd-effect]);
+                        if Kestrel.has-logo-speed && Kestrel.has-kbd-speed {
+                            Kestrel.set-int("logo.speed", round((Kestrel.kbd-speed + 1) / 2), true);
+                        }
+                        if Kestrel.kbd-effect == 1 && Kestrel.has-logo-color && Kestrel.has-kbd-color {
+                            Kestrel.set-color("logo.color", Kestrel.kbd-color, true);
+                        }
+                    }
+                }
+                if Kestrel.has-logo-brightness: Heading { text: @tr("Brightness"); }
+                if Kestrel.has-logo-brightness: NeonSlider {
+                    label: @tr("Logo brightness");
+                    value: Kestrel.logo-brightness;
+                    changed(v) => { Kestrel.set-int("logo.brightness", v, false); }
+                    released(v) => { Kestrel.set-int("logo.brightness", v, true); }
+                }
             }
         }
         GlassPanel {
@@ -44,48 +72,18 @@ export component LogoPage {
             VerticalLayout {
                 padding: 20px;
                 spacing: 14px;
-                if Kestrel.has-logo-color: Caption {
-                    text: @tr("COLOUR");
-                }
-                if Kestrel.has-logo-color: ColorEditor {
-                    label: @tr("Logo colour");
-                    value: Kestrel.logo-color;
-                    changed(c, done) => {
-                        Kestrel.set-color("logo.color", c, done);
-                    }
-                    hex-entered(t) => {
-                        Kestrel.set-color-hex("logo.color", t);
-                    }
-                }
-                if Kestrel.has-logo-brightness: Caption {
-                    text: @tr("BRIGHTNESS");
-                }
-                if Kestrel.has-logo-brightness: NeonSlider {
-                    label: @tr("Logo brightness");
-                    value: Kestrel.logo-brightness;
-                    changed(v) => {
-                        Kestrel.logo-brightness = v;
-                        Kestrel.set-int("logo.brightness", v, false);
-                    }
-                    released(v) => {
-                        Kestrel.set-int("logo.brightness", v, true);
-                    }
-                }
-                if Kestrel.has-logo-effect: Caption {
-                    text: @tr("EFFECT");
-                }
+                alignment: start;
+                if Kestrel.has-logo-effect: Heading { text: @tr("Effect"); }
                 if Kestrel.has-logo-effect: Segmented {
                     label: @tr("Logo effect");
-                    labels: [@tr("Static"), @tr("Breathing"), @tr("Neon")];
+                    labels: root.effects;
                     current: Kestrel.logo-effect;
                     selected(i) => {
-                        Kestrel.logo-effect = i;
+                        root.paused = false;
                         Kestrel.set-text("logo.effect", Names.logo-effects[i]);
                     }
                 }
-                if Kestrel.has-logo-speed: Caption {
-                    text: @tr("SPEED");
-                }
+                if Kestrel.has-logo-speed: Heading { text: @tr("Speed"); }
                 if Kestrel.has-logo-speed: NeonSlider {
                     label: @tr("Logo speed");
                     minimum: 1;
@@ -93,16 +91,27 @@ export component LogoPage {
                     unit: "";
                     enabled: Kestrel.logo-effect != 0;
                     value: Kestrel.logo-speed;
-                    changed(v) => {
-                        Kestrel.logo-speed = v;
-                        Kestrel.set-int("logo.speed", v, false);
-                    }
-                    released(v) => {
-                        Kestrel.set-int("logo.speed", v, true);
-                    }
+                    changed(v) => { Kestrel.set-int("logo.speed", v, false); }
+                    released(v) => { Kestrel.set-int("logo.speed", v, true); }
                 }
-                Rectangle {
-                    vertical-stretch: 1;
+                Rectangle { height: 1px; background: Theme.panel-border; }
+                if Kestrel.has-logo-color && Kestrel.logo-effect != 2: Heading { text: @tr("Logo colour"); }
+                if Kestrel.has-logo-color && Kestrel.logo-effect != 2: ColorEditor {
+                    label: @tr("Logo colour");
+                    value: Kestrel.logo-color;
+                    changed(c, done) => { Kestrel.set-color("logo.color", c, done); }
+                    hex-entered(t) => { Kestrel.set-color-hex("logo.color", t); }
+                }
+                if Kestrel.logo-effect == 2: Heading { text: @tr("Automatic colours"); }
+                if Kestrel.logo-effect == 2: Rectangle {
+                    height: 8px;
+                    border-radius: 4px;
+                    background: @linear-gradient(90deg, #fb637c 0%, #ffc46b 18%, #79e791 36%, #54ddeb 54%, #9b87ff 75%, #f673bd 100%);
+                }
+                if Kestrel.logo-effect == 2: Text {
+                    text: @tr("Neon cycles through the spectrum. Select Static or Breathing for a single colour.");
+                    color: Theme.text-2;
+                    wrap: word-wrap;
                 }
             }
         }

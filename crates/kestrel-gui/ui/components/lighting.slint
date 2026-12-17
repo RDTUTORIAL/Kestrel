@@ -1,0 +1,23 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Illustrative timing only. The firmware runs its own cycle independently.
+export component LightCycle {
+    in property <bool> running;
+    // 1–9, from a slow six-second cycle to just over a second.
+    in property <int> speed;
+    out property <float> phase: 0.1;
+    out property <float> breath: 0.56 + 0.44 * Math.cos(360deg * phase);
+
+    pure public function rainbow(offset: float) -> color {
+        return Colors.hsv(360 * (phase + offset - floor(phase + offset)), 0.85, 1);
+    }
+
+    // Cap preview work at 30 fps. Stopping the timer preserves the current frame.
+    Timer {
+        interval: 33ms;
+        running: root.running;
+        triggered => {
+            root.phase += (1 + clamp(root.speed, 1, 9)) / 360;
+            root.phase -= floor(root.phase);
+        }
+    }
+}

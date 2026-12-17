@@ -92,23 +92,11 @@ msgstr "Tombol mode melewati mode Hemat saat mengisi daya"
 msgid "Zone {}"
 msgstr "Zona {}"
 
-msgid "ZONE {} COLOUR"
-msgstr "WARNA ZONA {}"
-
-msgid "EFFECT COLOUR"
-msgstr "WARNA EFEK"
-
 msgid "Effect colour"
 msgstr "Warna efek"
 
 msgid "{} preset {}"
 msgstr "{}, pilihan {}"
-
-msgid "Apply to all zones"
-msgstr "Terapkan ke semua zona"
-
-msgid "LIGHTING"
-msgstr "PENCAHAYAAN"
 
 msgid "Brightness"
 msgstr "Kecerahan"
@@ -176,29 +164,14 @@ msgstr "Logo mati"
 msgid "Logo preview"
 msgstr "Pratinjau logo"
 
-msgid "OFF"
-msgstr "MATI"
-
-msgid "COLOUR"
-msgstr "WARNA"
-
 msgid "Logo colour"
 msgstr "Warna logo"
-
-msgid "BRIGHTNESS"
-msgstr "KECERAHAN"
 
 msgid "Logo brightness"
 msgstr "Kecerahan logo"
 
-msgid "EFFECT"
-msgstr "EFEK"
-
 msgid "Logo effect"
 msgstr "Efek logo"
-
-msgid "SPEED"
-msgstr "KECEPATAN"
 
 msgid "Logo speed"
 msgstr "Kecepatan efek logo"
@@ -329,9 +302,6 @@ msgstr "Gagal mengatur {}: {}"
 msgid "Not allowed: this session cannot change settings"
 msgstr "Sesi ini tidak memiliki izin untuk mengubah pengaturan"
 
-msgid "Apply or cancel your changes on the Performance page first."
-msgstr "Terapkan atau batalkan perubahan di halaman Kinerja terlebih dahulu."
-
 msgid "This mode requires automatic cooling."
 msgstr "Mode ini mengatur kipas secara otomatis."
 
@@ -359,14 +329,59 @@ msgstr "Menerapkan perubahan…"
 msgid "Changes not applied"
 msgstr "Perubahan belum diterapkan"
 
-msgid "Applied · Profile not saved"
-msgstr "Sudah diterapkan · Profil belum disimpan"
-
 msgid "No pending changes"
 msgstr "Tidak ada perubahan tertunda"
 
 msgid "Select this mode again to restore Auto."
 msgstr "Pilih ulang mode ini untuk kembali ke Otomatis."
 
-msgid "Mode or profile changed. Pending performance edits were cleared."
-msgstr "Mode atau profil berubah. Pengaturan kinerja yang belum diterapkan dibatalkan."
+msgid "Apply or cancel your lighting changes first."
+msgstr "Terapkan atau batalkan perubahan pencahayaan terlebih dahulu."
+
+msgid "Automatic colours"
+msgstr "Warna otomatis"
+
+msgid "Copy to all zones"
+msgstr "Salin ke semua zona"
+
+msgid "Edit zone {}"
+msgstr "Ubah zona {}"
+
+msgid "Lights off"
+msgstr "Lampu mati"
+
+msgid "Mode and fan changes take effect immediately."
+msgstr "Mode dan kecepatan kipas langsung berubah saat dipilih."
+
+msgid "Neon cycles through colours across the whole keyboard. Choose Wave to set a direction."
+msgstr "Neon mengganti warna seluruh papan ketik secara bersamaan. Pilih Gelombang untuk mengatur arah."
+
+msgid "Neon cycles through the spectrum. Select Static or Breathing for a single colour."
+msgstr "Neon berganti warna secara otomatis. Pilih Statis atau Berdenyut untuk memakai satu warna."
+
+msgid "Pause preview"
+msgstr "Jeda pratinjau"
+
+msgid "Profile changed. Pending profile edits were cleared."
+msgstr "Profil berubah. Perubahan profil yang tertunda dibatalkan."
+
+msgid "Resume preview"
+msgstr "Lanjutkan pratinjau"
+
+msgid "Wave moves across the keyboard using the full colour spectrum."
+msgstr "Gelombang warna bergerak melintasi papan ketik sesuai arah yang dipilih."
+
+msgid "Zone {} colour"
+msgstr "Warna zona {}"
+
+msgid "Sunset"
+msgstr "Senja"
+
+msgid "Ocean"
+msgstr "Laut"
+
+msgid "Direction in Wave"
+msgstr "Arah di Gelombang"
+
+msgid "Copy keyboard effect"
+msgstr "Salin efek papan ketik"

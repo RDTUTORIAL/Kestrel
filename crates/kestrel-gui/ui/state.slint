@@ -54,11 +54,14 @@ export global Kestrel {
     // Performance. Sensor data and live-mode stay current while editing.
     in property <string> live-mode;
     in property <bool> fans-locked;
-    in property <bool> pending;
-    in property <bool> applying;
-    out property <bool> profile-busy: pending || applying;
-    callback apply-performance();
-    callback cancel-performance();
+    in property <bool> performance-pending;
+    in property <bool> kbd-pending;
+    in property <bool> logo-pending;
+    in property <bool> battery-pending;
+    in property <int> applying-page: 0;
+    out property <bool> profile-busy: performance-pending || kbd-pending || logo-pending || applying-page == 1 || applying-page == 2;
+    callback apply-page(int);
+    callback cancel-page(int);
     in-out property <string> mode;
     // Fan switch: 0 auto, 1 manual, 2 max.
     in-out property <int> fan-cpu-mode;
@@ -100,6 +103,7 @@ export global Kestrel {
     // Battery; percent is -1 when there is no battery.
     in property <int> battery-percent: -1;
     in property <string> battery-status;
+    in property <int> live-charge-limit: 100;
     in-out property <int> charge-limit: 100;
     in-out property <int> usb-floor: 10;
 
@@ -117,13 +121,14 @@ export global Kestrel {
     in property <[ToastView]> toasts;
 
     callback set-mode(string);
-    // Fan "cpu" or "gpu", switch position and percentage.
-    callback set-fan(string, int, int);
+    // Fan "cpu" or "gpu", switch position, percentage and final pointer release.
+    callback set-fan(string, int, int, bool);
     // Key, value, and whether the edit is finished (false while a slider moves).
     callback set-int(string, int, bool);
     callback set-text(string, string);
     callback set-color(string, color, bool);
     // A typed colour; ignored unless it is #rrggbb.
+    pure callback valid-hex(string) -> bool;
     callback set-color-hex(string, string);
     // The same colour for all four zones.
     callback set-all-zones(color);

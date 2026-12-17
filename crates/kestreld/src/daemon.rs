@@ -42,6 +42,8 @@ struct Inner {
     on_ac: bool,
     /// Values the daemon last wrote, re-sent after resume and mode changes.
     live: Settings,
+    /// Static colours saved alongside a dynamic effect, awaiting Static.
+    deferred_zones: Settings,
     last_mode: Option<Mode>,
     own_write_at: Option<Instant>,
     own_written: Option<Mode>,
@@ -80,6 +82,7 @@ impl Daemon {
                 modified: false,
                 on_ac: true,
                 live: Settings::new(),
+                deferred_zones: Settings::new(),
                 last_mode: None,
                 own_write_at: None,
                 own_written: None,
@@ -191,7 +194,32 @@ impl Daemon {
 
     /// Writes settings and records what succeeded.
     fn write_and_record(&self, g: &mut Inner, settings: &Settings) -> Report {
-        let report = apply::apply(&self.hw, settings);
+        // Multicolour LED writes queue work that can switch the keyboard back
+        // to Static *after* a dynamic effect has been sent. Keep inactive zone
+        // colours in the daemon until a Static or zone-only edit uses them.
+        let effect = settings.get("kbd.effect").and_then(Value::as_str);
+        let zones = |key: &str| key.starts_with("kbd.zone");
+        let mut writes = settings.clone();
+        if effect.is_some_and(|name| name != "static") {
+            writes.retain(|k, _| !zones(k));
+        } else if effect == Some("static") || settings.keys().any(|k| zones(k)) {
+            for (key, value) in &g.deferred_zones {
+                writes.entry(key.clone()).or_insert_with(|| value.clone());
+            }
+        }
+        let mut report = apply::apply(&self.hw, &writes);
+        for (key, value) in settings.iter().filter(|(k, _)| zones(k) && !writes.contains_key(*k)) {
+            let result = if !hwmap::supported(&self.hw, key) {
+                "unsupported"
+            } else if report.get("kbd.effect").is_some_and(|r| r == "ok") {
+                g.deferred_zones.insert(key.clone(), value.clone());
+                "ok"
+            } else {
+                "failed: keyboard effect was not applied"
+            };
+            report.insert(key.clone(), result.into());
+        }
+        g.deferred_zones.retain(|k, _| !writes.contains_key(k) || report[k] != "ok");
         for (k, v) in settings {
             if report.get(k).is_some_and(|r| r == "ok") {
                 g.live.insert(k.clone(), v.clone());
@@ -232,7 +260,7 @@ impl Daemon {
     }
 
     /// Capture the target without holding the daemon lock across a polkit prompt.
-    pub fn performance_context(&self) -> (String, Option<Mode>) {
+    pub fn write_context(&self) -> (String, Option<Mode>) {
         let g = self.lock();
         (g.active_profile.clone(), self.read_mode())
     }
@@ -250,12 +278,13 @@ impl Daemon {
     ) -> Result<Report> {
         let valid = keys::validate_settings(settings, None).map_err(Error::InvalidValue)?;
         let mut g = self.lock();
+        let performance = valid.contains_key("mode") || FAN_KEYS.iter().any(|k| valid.contains_key(*k));
         if let Some((profile, mode)) = expected {
-            if profile != g.active_profile || mode != self.read_mode() {
+            if profile != g.active_profile || (performance && mode != self.read_mode()) {
                 return Err(Error::Failed("profile or mode changed during authorization".into()));
             }
         }
-        let report = if valid.contains_key("mode") || FAN_KEYS.iter().any(|k| valid.contains_key(*k)) {
+        let report = if performance {
             let mode = valid
                 .get("mode")
                 .and_then(Value::as_str)
@@ -303,6 +332,12 @@ impl Daemon {
             .into_iter()
             .filter_map(|k| hwmap::read(&self.hw, k).map(|v| (k.to_string(), v)))
             .collect();
+        // The firmware cannot report the colours of inactive zones.
+        for (k, v) in &self.lock().deferred_zones {
+            if let Some(colour) = s.get_mut(k) {
+                *colour = v.clone();
+            }
+        }
         s.extend(hwmap::fan_rpms(&self.hw));
         s
     }
@@ -742,6 +777,25 @@ mode = "turbo"
     }
 
     #[test]
+    fn dynamic_profile_defers_zone_writes_until_static() {
+        let t = setup(Some(CFG));
+        let path = "sys/class/leds/kestrel::kbd_zone2/multi_intensity";
+        let mut profile = one("kbd.effect", Value::str("neon"));
+        profile.insert("kbd.zone2".into(), Value::str("#00ff80"));
+        t.d.put_profile("lights", &profile).unwrap();
+        let report = t.d.apply_profile("lights").unwrap();
+        assert!(apply::all_ok(&report));
+        assert_eq!(t.f.get(path), "0 0 0", "a queued zone write would reset Neon");
+        assert_eq!(t.d.state()["kbd.zone2"], profile["kbd.zone2"]);
+        t.d.save_profile("copy").unwrap();
+        assert_eq!(t.d.get_profile("copy").unwrap()["kbd.zone2"], profile["kbd.zone2"]);
+        t.d.set(&one("kbd.effect", Value::str("static"))).unwrap();
+        assert_eq!(t.f.get(path), "0 255 128");
+        t.d.set(&one("kbd.zone2", Value::str("#111111"))).unwrap();
+        assert_eq!(t.d.state()["kbd.zone2"], Value::str("#111111"));
+    }
+
+    #[test]
     fn apply_profile_sets_active_and_save_keeps_zones() {
         let t = setup(Some(CFG));
         t.d.apply_profile("daily").unwrap();
@@ -841,16 +895,27 @@ mode = "turbo"
     fn performance_write_does_not_follow_a_profile_or_mode_change_during_authorization() {
         let t = setup(Some(CFG));
         let fan = one("fan.cpu", Value::str("max"));
-        let expected = t.d.performance_context();
+        let expected = t.d.write_context();
         t.d.put_profile("other", &one("mode", Value::str("turbo"))).unwrap();
         t.d.apply_profile("other").unwrap();
         assert!(matches!(t.d.set_checked(&fan, Some(expected)), Err(Error::Failed(_))));
         assert_eq!(t.f.get("sys/class/hwmon/hwmon4/pwm1"), "153");
 
-        let expected = t.d.performance_context();
+        let expected = t.d.write_context();
         t.f.set(PLATFORM_PROFILE, "balanced");
         assert!(matches!(t.d.set_checked(&fan, Some(expected)), Err(Error::Failed(_))));
         assert_eq!(t.f.get("sys/class/hwmon/hwmon4/pwm1"), "153");
+    }
+
+    #[test]
+    fn lighting_targets_the_profile_but_is_independent_of_performance_mode() {
+        let t = setup(Some(CFG));
+        let lights = one("kbd.effect", Value::str("wave"));
+        let expected = t.d.write_context();
+        t.f.set(PLATFORM_PROFILE, "balanced");
+        assert!(t.d.set_checked(&lights, Some(expected.clone())).is_ok());
+        t.d.apply_profile("daily").unwrap();
+        assert!(matches!(t.d.set_checked(&lights, Some(expected)), Err(Error::Failed(_))));
     }
 
     #[test]

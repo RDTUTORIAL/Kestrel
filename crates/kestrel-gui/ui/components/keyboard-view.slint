@@ -1,22 +1,63 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { ActionArea } from "action-area.slint";
 import { Theme } from "../theme.slint";
-import { ZoneView } from "../state.slint";
+import { Kestrel, ZoneView } from "../state.slint";
 import { KeyLayout } from "../keyboard-layout.slint";
+import { LightCycle } from "lighting.slint";
 
-// The keyboard from above, lit per zone. Clicking a zone selects it.
+// Static zones are editable. Dynamic effects sample the key centres instead.
 export component KeyboardView {
     in property <[ZoneView]> zones;
     in property <int> selected;
     // 0–100; dims the glow.
     in property <int> brightness: 100;
+    in property <bool> paused;
     callback select(int);
 
-    property <length> unit: min(self.width / KeyLayout.width, self.height / KeyLayout.height);
-    property <float> lit: 0.25 + 0.75 * clamp(root.brightness, 0, 100) / 100;
+    property <bool> static-zones: Kestrel.kbd-effect == 0 && Kestrel.has-kbd-zones;
+    property <length> unit: max(0px, min((self.width - 20px) / KeyLayout.width, (self.height - 20px) / KeyLayout.height));
+    property <float> lit: clamp(root.brightness, 0, 100) / 100;
 
-    min-height: 180px;
+    min-height: 145px;
     preferred-height: 220px;
+
+    cycle := LightCycle {
+        running: !root.paused && root.lit > 0 && Kestrel.kbd-effect != 0;
+        speed: Kestrel.kbd-speed;
+    }
+
+    pure function wave-offset(x: float, y: float) -> float {
+        // Right, left, up, down (Names.directions).
+        if Kestrel.kbd-direction == 0 { return -x; }
+        if Kestrel.kbd-direction == 1 { return x; }
+        if Kestrel.kbd-direction == 2 { return y; }
+        return -y;
+    }
+
+    pure function meteor(distance: float) -> float {
+        return max(0.06, distance < 0 ? 1 + 20 * distance : 1 - 2.5 * distance);
+    }
+
+    pure function intensity(x: float, y: float, index: int) -> float {
+        if Kestrel.kbd-effect == 1 { return cycle.breath; }
+        if Kestrel.kbd-effect == 4 {
+            // Shifting: a band of light moves across the keyboard and back.
+            return max(0.1, 1 - 2 * abs(x - (0.5 + 0.5 * Math.cos(360deg * cycle.phase))));
+        }
+        if Kestrel.kbd-effect == 5 {
+            // Zoom: a pulse expands from the centre.
+            return 0.55 + 0.45 * Math.cos(360deg * (cycle.phase - 2 * abs(x - 0.5)));
+        }
+        if Kestrel.kbd-effect == 6 {
+            // Meteor: diagonal leading edge and a fading trail.
+            return root.meteor(1.6 * cycle.phase - x - 0.2 * y);
+        }
+        if Kestrel.kbd-effect == 7 {
+            // A stable, irregular phase per key keeps twinkles independent.
+            return max(0.12, Math.cos(360deg * cycle.phase + 137deg * index * index));
+        }
+        return 1;
+    }
 
     body := Rectangle {
         width: KeyLayout.width * root.unit + 20px;
@@ -27,48 +68,66 @@ export component KeyboardView {
         border-color: Theme.panel-border;
 
         // Glow under each zone.
-        for z[i] in root.zones: Rectangle {
-            x: 10px + i * KeyLayout.width / 4 * root.unit + 8px;
-            y: 18px;
-            width: KeyLayout.width / 4 * root.unit - 16px;
-            height: parent.height - 36px;
-            border-radius: 20px;
-            background: z.known ? z.color.with-alpha(0.10 * root.lit) : transparent;
-            drop-shadow-color: z.known ? z.color.with-alpha(0.45 * root.lit) : transparent;
-            drop-shadow-blur: 26px;
+        if root.static-zones: Rectangle {
+            for z[i] in root.zones: Rectangle {
+                x: 10px + i * KeyLayout.width / 4 * root.unit + 8px;
+                y: 18px;
+                width: KeyLayout.width / 4 * root.unit - 16px;
+                height: parent.height - 36px;
+                border-radius: 20px;
+                background: z.known ? z.color.with-alpha(0.10 * root.lit) : transparent;
+                drop-shadow-color: z.known ? z.color.with-alpha(0.45 * root.lit) : transparent;
+                drop-shadow-blur: 26px;
+            }
         }
-        for k in KeyLayout.keys: Rectangle {
-            property <ZoneView> zv: root.zones[k.zone];
+        for k[i] in KeyLayout.keys: Rectangle {
+            property <float> cx: (k.x + k.w / 2) / KeyLayout.width;
+            property <float> cy: (k.y + k.h / 2) / KeyLayout.height;
+            property <color> light: {
+                if root.static-zones { return root.zones[k.zone].color; }
+                if Kestrel.kbd-effect == 2 { return cycle.rainbow(0); }
+                if Kestrel.kbd-effect == 3 { return cycle.rainbow(root.wave-offset(cx, cy)); }
+                return Kestrel.kbd-color;
+            }
+            property <float> level: root.lit * root.intensity(cx, cy, i);
             x: 10px + k.x * root.unit;
             y: 10px + k.y * root.unit;
             width: k.w * root.unit;
             height: k.h * root.unit;
             border-radius: 3px;
             border-width: 1px;
-            border-color: self.zv.known ? self.zv.color.with-alpha(0.9 * root.lit) : Theme.text-3;
-            background: self.zv.known ? self.zv.color.with-alpha(0.16 * root.lit) : #0e141b;
-            opacity: k.zone == root.selected || root.selected < 0 ? 1 : 0.75;
+            border-color: Theme.track;
+            background: Theme.well;
+            opacity: !root.static-zones || k.zone == root.selected || root.selected < 0 ? 1 : 0.75;
+            if !root.static-zones || root.zones[k.zone].known: Rectangle {
+                border-radius: parent.border-radius;
+                border-width: 1px;
+                border-color: parent.light.with-alpha(parent.level);
+                background: parent.light.with-alpha(0.26 * parent.level);
+            }
         }
         // Selection outline and click targets, one per zone.
-        for z[i] in root.zones: Rectangle {
-            x: 10px + i * KeyLayout.width / 4 * root.unit - 4px;
-            y: 4px;
-            width: KeyLayout.width / 4 * root.unit + 8px;
-            height: parent.height - 8px;
-            border-radius: 8px;
-            border-width: i == root.selected ? 2px : 0px;
-            border-color: Theme.accent;
-            accessible-role: button;
-            accessible-label: @tr("Zone {}", i + 1);
-            accessible-checkable: true;
-            accessible-checked: i == root.selected;
-            accessible-action-default => {
-                root.select(i);
-            }
-            ActionArea {
-                mouse-cursor: pointer;
-                clicked => {
+        if root.static-zones: Rectangle {
+            for z[i] in root.zones: Rectangle {
+                x: 10px + i * KeyLayout.width / 4 * root.unit - 4px;
+                y: 4px;
+                width: KeyLayout.width / 4 * root.unit + 8px;
+                height: parent.height - 8px;
+                border-radius: 8px;
+                border-width: i == root.selected ? 2px : 0px;
+                border-color: Theme.accent;
+                accessible-role: button;
+                accessible-label: @tr("Zone {}", i + 1);
+                accessible-checkable: true;
+                accessible-checked: i == root.selected;
+                accessible-action-default => {
                     root.select(i);
+                }
+                ActionArea {
+                    mouse-cursor: pointer;
+                    clicked => {
+                        root.select(i);
+                    }
                 }
             }
         }

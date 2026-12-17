@@ -7,7 +7,6 @@ import { FanGauge } from "../components/fan-gauge.slint";
 import { Segmented } from "../components/segmented.slint";
 import { NeonSlider } from "../components/neon-slider.slint";
 import { NeonToggle } from "../components/neon-toggle.slint";
-import { NeonButton } from "../components/neon-button.slint";
 import { Sparkline } from "../components/sparkline.slint";
 
 component FanCard inherits GlassPanel {
@@ -31,8 +30,8 @@ component FanCard inherits GlassPanel {
             label: root.title;
             labels: [@tr("Auto"), @tr("Manual"), @tr("Max")];
             current: root.mode;
-            enabled: !Kestrel.fans-locked && !Kestrel.applying;
-            selected(i) => { Kestrel.set-fan(root.fan, i, root.percent); }
+            enabled: !Kestrel.fans-locked;
+            selected(i) => { Kestrel.set-fan(root.fan, i, root.percent, true); }
         }
         Rectangle {
             height: 28px;
@@ -41,9 +40,8 @@ component FanCard inherits GlassPanel {
                 label: @tr("{} speed", root.title);
                 value: root.percent;
                 tint: root.tint;
-                enabled: !Kestrel.applying;
-                changed(v) => { Kestrel.set-fan(root.fan, 1, v); }
-                released(v) => { Kestrel.set-fan(root.fan, 1, v); }
+                changed(v) => { Kestrel.set-fan(root.fan, 1, v, false); }
+                released(v) => { Kestrel.set-fan(root.fan, 1, v, true); }
             }
             if root.mode != 1 || Kestrel.fans-locked: Text {
                 width: parent.width;
@@ -128,7 +126,6 @@ export component PerformancePage {
                         text: root.mode-labels[i];
                         icon: root.mode-icons[i];
                         active: Kestrel.mode == mode;
-                        enabled: !Kestrel.applying;
                         clicked => { Kestrel.set-mode(mode); }
                     }
                 }
@@ -183,28 +180,11 @@ export component PerformancePage {
                 color: Theme.text-2;
             }
         }
-        Rectangle { height: 1px; background: Theme.panel-border; }
-        HorizontalLayout {
-            spacing: 12px;
-            height: 44px;
-            Text {
-                horizontal-stretch: 1;
-                vertical-alignment: center;
-                text: Kestrel.applying ? @tr("Applying changes…") : Kestrel.pending ? @tr("Changes not applied")
-                    : Kestrel.modified ? @tr("Applied · Profile not saved") : @tr("No pending changes");
-                color: Kestrel.pending ? Theme.warn : Theme.text-2;
-            }
-            NeonButton {
-                text: @tr("Cancel");
-                enabled: Kestrel.pending && !Kestrel.applying;
-                clicked => { Kestrel.cancel-performance(); }
-            }
-            NeonButton {
-                text: @tr("Apply");
-                primary: true;
-                enabled: Kestrel.pending && !Kestrel.applying;
-                clicked => { Kestrel.apply-performance(); }
-            }
+        Text {
+            text: @tr("Mode and fan changes take effect immediately.");
+            height: 26px;
+            color: Theme.text-2;
+            font-size: 13px;
         }
     }
 }

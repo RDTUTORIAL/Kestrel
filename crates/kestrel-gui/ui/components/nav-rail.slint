@@ -80,6 +80,16 @@ export component NavRail inherits Rectangle {
                     color: entry.on ? Theme.accent : Theme.text-2;
                 }
             }
+            if (i == 1 && Kestrel.kbd-pending) || (i == 2 && Kestrel.logo-pending) || (i == 3 && Kestrel.battery-pending): Rectangle {
+                width: 7px;
+                height: 7px;
+                x: parent.width - 23px;
+                y: root.compact ? 11px : 22px;
+                border-radius: 4px;
+                background: Theme.warn;
+                accessible-role: text;
+                accessible-label: @tr("Changes not applied");
+            }
             ta := ActionArea {
                 enabled: e.visible;
                 mouse-cursor: pointer;
