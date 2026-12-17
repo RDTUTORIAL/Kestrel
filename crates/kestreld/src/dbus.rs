@@ -254,6 +254,9 @@ impl KestrelIface {
                 return Err(KError::InvalidValue(format!("unknown rule `{k}`")));
             }
         }
+        if rules.get("active").and_then(as_string).is_some_and(|s| s.is_empty()) {
+            return Err(KError::InvalidValue("`active` must name a profile".into()));
+        }
         let active = name("active")?.flatten();
         self.ctx.daemon.set_rules(name("on_ac")?, name("on_battery")?, skip, active)?;
         emit_changed(conn).await;

@@ -124,8 +124,13 @@ macro_rules! ppd_iface {
                 #[zbus(connection)] conn: &Connection,
             ) -> fdo::Result<u32> {
                 self.ctx.authorize(conn, &hdr).await.map_err(to_fdo)?;
-                let cookie =
-                    self.ctx.daemon.hold(&profile, &reason, &application_id).map_err(|e| to_fdo(e.into()))?;
+                let owner =
+                    hdr.sender().ok_or_else(|| fdo::Error::AccessDenied("no caller".into()))?.to_string();
+                let cookie = self
+                    .ctx
+                    .daemon
+                    .hold(&profile, &reason, &application_id, &owner)
+                    .map_err(|e| to_fdo(e.into()))?;
                 crate::dbus::emit_changed(conn).await;
                 Ok(cookie)
             }
@@ -133,13 +138,13 @@ macro_rules! ppd_iface {
             async fn release_profile(
                 &self,
                 cookie: u32,
+                #[zbus(header)] hdr: Header<'_>,
                 #[zbus(connection)] conn: &Connection,
-                #[zbus(signal_emitter)] emitter: SignalEmitter<'_>,
             ) -> fdo::Result<()> {
+                self.ctx.authorize(conn, &hdr).await.map_err(to_fdo)?;
                 if !self.ctx.daemon.release(cookie) {
                     return Err(fdo::Error::InvalidArgs(format!("no hold with cookie {cookie}")));
                 }
-                Self::profile_released(&emitter, cookie).await?;
                 crate::dbus::emit_changed(conn).await;
                 Ok(())
             }
@@ -155,12 +160,22 @@ ppd_iface!(HadessProfiles, "net.hadess.PowerProfiles");
 
 pub async fn emit_changed(conn: &Connection) {
     let server = conn.object_server();
+    let released = match server.interface::<_, UPowerProfiles>(NAMES[0].1).await {
+        Ok(i) => i.get().await.ctx.daemon.take_released(),
+        Err(_) => Vec::new(),
+    };
     if let Ok(i) = server.interface::<_, UPowerProfiles>(NAMES[0].1).await {
+        for c in &released {
+            let _ = UPowerProfiles::profile_released(i.signal_emitter(), *c).await;
+        }
         let g = i.get().await;
         let _ = g.active_profile_changed(i.signal_emitter()).await;
         let _ = g.active_profile_holds_changed(i.signal_emitter()).await;
     }
     if let Ok(i) = server.interface::<_, HadessProfiles>(NAMES[1].1).await {
+        for c in &released {
+            let _ = HadessProfiles::profile_released(i.signal_emitter(), *c).await;
+        }
         let g = i.get().await;
         let _ = g.active_profile_changed(i.signal_emitter()).await;
         let _ = g.active_profile_holds_changed(i.signal_emitter()).await;

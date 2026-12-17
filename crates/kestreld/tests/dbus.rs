@@ -322,3 +322,22 @@ async fn invalid_config_is_reported() {
     assert!(out.contains("config error:"), "{out}");
     assert!(h.ok(&["profile", "list"]).await.contains("gaming"), "old configuration kept");
 }
+
+#[tokio::test]
+async fn holds_end_with_their_owner() {
+    let h = Harness::start(Some(CONFIG)).await;
+    let conn2 = zbus::connection::Builder::address(h.bus.address.as_str()).unwrap().build().await.unwrap();
+    conn2
+        .call_method(
+            Some("org.freedesktop.UPower.PowerProfiles"),
+            "/org/freedesktop/UPower/PowerProfiles",
+            Some("org.freedesktop.UPower.PowerProfiles"),
+            "HoldProfile",
+            &("performance", "test", "test"),
+        )
+        .await
+        .unwrap();
+    assert_eq!(h.sys.get(PROFILE), "performance");
+    conn2.close().await.unwrap();
+    h.wait_for(PROFILE, "balanced", 5).await;
+}

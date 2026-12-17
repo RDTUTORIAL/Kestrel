@@ -117,3 +117,24 @@ pub fn spawn_resume_watcher(daemon: Arc<Daemon>, conn: Connection) {
         }
     });
 }
+
+/// Ends holds whose owner left the bus.
+pub fn spawn_owner_watcher(daemon: Arc<Daemon>, conn: Connection) {
+    tokio::spawn(async move {
+        let proxy = match zbus::fdo::DBusProxy::new(&conn).await {
+            Ok(p) => p,
+            Err(e) => return warn!("cannot watch bus names: {e}"),
+        };
+        let mut stream = match proxy.receive_name_owner_changed().await {
+            Ok(s) => s,
+            Err(e) => return warn!("cannot watch bus names: {e}"),
+        };
+        while let Some(sig) = stream.next().await {
+            let Ok(args) = sig.args() else { continue };
+            let name = args.name().as_str();
+            if args.new_owner().is_none() && name.starts_with(':') && daemon.release_owner(name) {
+                emit_changed(&conn).await;
+            }
+        }
+    });
+}

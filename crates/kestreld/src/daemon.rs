@@ -31,6 +31,8 @@ pub struct Hold {
     pub mode: Mode,
     pub reason: String,
     pub app_id: String,
+    /// Unique bus name of the holder.
+    pub owner: String,
 }
 
 struct Inner {
@@ -43,9 +45,12 @@ struct Inner {
     live: Settings,
     last_mode: Option<Mode>,
     own_write_at: Option<Instant>,
+    own_written: Option<Mode>,
     holds: BTreeMap<u32, Hold>,
     next_cookie: u32,
     mode_before_holds: Option<Mode>,
+    /// Cookies of holds that ended, waiting for `ProfileReleased` signals.
+    pending_released: Vec<u32>,
 }
 
 pub struct Daemon {
@@ -78,9 +83,11 @@ impl Daemon {
                 live: Settings::new(),
                 last_mode: None,
                 own_write_at: None,
+                own_written: None,
                 holds: BTreeMap::new(),
                 next_cookie: 1,
                 mode_before_holds: None,
+                pending_released: Vec::new(),
             }),
         }
     }
@@ -138,6 +145,12 @@ impl Daemon {
     }
 
     fn save_config(&self, g: &Inner) -> Result<()> {
+        if !g.config_error.is_empty() {
+            return Err(Error::Failed(format!(
+                "the configuration file is invalid ({}); fix it and run `kestrelctl reload` first",
+                g.config_error
+            )));
+        }
         g.config
             .save(&self.config_path)
             .map_err(|e| Error::Failed(format!("could not write {}: {e}", self.config_path.display())))
@@ -152,6 +165,7 @@ impl Daemon {
                 if k == "mode" {
                     g.last_mode = v.as_str().and_then(Mode::from_name);
                     g.own_write_at = Some(Instant::now());
+                    g.own_written = g.last_mode;
                 }
             }
         }
@@ -171,7 +185,9 @@ impl Daemon {
         g.modified = false;
         if make_active && g.config.active.as_deref() != Some(name) {
             g.config.active = Some(name.to_string());
-            self.save_config(g)?;
+            if let Err(e) = self.save_config(g) {
+                warn!("{e:?}");
+            }
         }
         self.save_state(g);
         Ok(report)
@@ -188,6 +204,9 @@ impl Daemon {
         let valid = keys::validate_settings(settings, None).map_err(Error::InvalidValue)?;
         let mut g = self.lock();
         let report = self.write_locked(&mut g, &valid);
+        if valid.contains_key("mode") && report.get("mode").is_some_and(|r| r == "ok") {
+            self.drop_holds(&mut g);
+        }
         let mut config_changed = false;
         for (k, v) in &valid {
             let ok = report.get(k).is_some_and(|r| r == "ok");
@@ -378,19 +397,26 @@ impl Daemon {
     /// Called by the `platform_profile` watcher with the file's new value.
     pub fn platform_profile_changed(&self, value: &str) -> ModeEvent {
         let Some(new) = Mode::from_platform(value) else { return ModeEvent::Unchanged };
+        // A stale value: the watcher will send the current one.
+        if self.hw.read(kestrel_hw::PLATFORM_PROFILE).is_ok_and(|cur| cur != value) {
+            return ModeEvent::Unchanged;
+        }
         let mut g = self.lock();
         if g.last_mode == Some(new) {
             return ModeEvent::Unchanged;
         }
-        let own = g.own_write_at.is_some_and(|t| t.elapsed() < OWN_WRITE_WINDOW);
+        let own =
+            g.own_write_at.is_some_and(|t| t.elapsed() < OWN_WRITE_WINDOW) && g.own_written == Some(new);
         let prev = g.last_mode;
         g.last_mode = Some(new);
-        if let Some(to) = eco_skip(prev, new, g.on_ac, g.config.rules.skip_eco_on_ac, own) {
+        let on_ac = self.hw.on_ac().unwrap_or(g.on_ac);
+        if let Some(to) = eco_skip(prev, new, on_ac, g.config.rules.skip_eco_on_ac, own) {
             info!("mode key reached eco on AC; skipping to {}", to.name());
             let mut s = Settings::new();
             s.insert("mode".into(), Value::str(to.name()));
             self.write_locked(&mut g, &s);
             self.reapply_fans(&mut g);
+            self.drop_holds(&mut g);
             return ModeEvent::Skipped { to };
         }
         if !own {
@@ -404,6 +430,7 @@ impl Daemon {
             self.reapply_fans(&mut g);
             self.save_state(&g);
         }
+        self.drop_holds(&mut g);
         ModeEvent::Accepted(new)
     }
 
@@ -458,31 +485,59 @@ impl Daemon {
         let mut s = Settings::new();
         s.insert("mode".into(), Value::str(mode.name()));
         let r = self.set(&s)?;
-        if apply::all_ok(&r) { Ok(()) } else { Err(Error::Failed(format!("{r:?}"))) }
+        if r.get("mode").is_some_and(|v| v == "ok") { Ok(()) } else { Err(Error::Failed(format!("{r:?}"))) }
     }
 
-    pub fn hold(&self, profile: &str, reason: &str, app_id: &str) -> Result<u32> {
+    pub fn hold(&self, profile: &str, reason: &str, app_id: &str, owner: &str) -> Result<u32> {
         let mode = Mode::from_ppd(profile).filter(|_| profile != "balanced").ok_or_else(|| {
             Error::InvalidValue(format!("only power-saver or performance can be held, not `{profile}`"))
         })?;
         let mut g = self.lock();
+        let before = g.last_mode;
+        let mut s = Settings::new();
+        s.insert("mode".into(), Value::str(mode.name()));
+        let report = self.write_locked(&mut g, &s);
+        let outcome = report.get("mode").cloned().unwrap_or_default();
+        if outcome != "ok" {
+            return Err(Error::Failed(format!("cannot hold {profile}: {outcome}")));
+        }
         if g.holds.is_empty() {
-            g.mode_before_holds = g.last_mode;
+            g.mode_before_holds = before;
         }
         let cookie = g.next_cookie;
         g.next_cookie += 1;
-        g.holds.insert(cookie, Hold { mode, reason: reason.into(), app_id: app_id.into() });
-        let mut s = Settings::new();
-        s.insert("mode".into(), Value::str(mode.name()));
-        self.write_locked(&mut g, &s);
+        g.holds
+            .insert(cookie, Hold { mode, reason: reason.into(), app_id: app_id.into(), owner: owner.into() });
         Ok(cookie)
     }
 
     /// Returns false if the cookie is unknown.
     pub fn release(&self, cookie: u32) -> bool {
         let mut g = self.lock();
-        if g.holds.remove(&cookie).is_none() {
+        if !g.holds.contains_key(&cookie) {
             return false;
+        }
+        self.remove_holds(&mut g, &[cookie]);
+        true
+    }
+
+    /// Ends every hold of a bus name that went away. Returns true if any ended.
+    pub fn release_owner(&self, owner: &str) -> bool {
+        let mut g = self.lock();
+        let cookies: Vec<u32> = g.holds.iter().filter(|(_, h)| h.owner == owner).map(|(c, _)| *c).collect();
+        if cookies.is_empty() {
+            return false;
+        }
+        self.remove_holds(&mut g, &cookies);
+        true
+    }
+
+    /// Removes holds, then applies the strongest remaining hold or the mode from before the first one.
+    fn remove_holds(&self, g: &mut Inner, cookies: &[u32]) {
+        for c in cookies {
+            if g.holds.remove(c).is_some() {
+                g.pending_released.push(*c);
+            }
         }
         let next = match g.holds.values().last() {
             Some(h) => Some(h.mode),
@@ -491,9 +546,21 @@ impl Daemon {
         if let Some(m) = next {
             let mut s = Settings::new();
             s.insert("mode".into(), Value::str(m.name()));
-            self.write_locked(&mut g, &s);
+            self.write_locked(g, &s);
         }
-        true
+    }
+
+    /// A user mode change ends all holds without restoring anything.
+    fn drop_holds(&self, g: &mut Inner) {
+        let cookies: Vec<u32> = g.holds.keys().copied().collect();
+        g.pending_released.extend(cookies);
+        g.holds.clear();
+        g.mode_before_holds = None;
+    }
+
+    /// Cookies of holds that ended since the last call.
+    pub fn take_released(&self) -> Vec<u32> {
+        std::mem::take(&mut self.lock().pending_released)
     }
 
     pub fn holds(&self) -> Vec<Hold> {
@@ -623,11 +690,13 @@ mode = "turbo"
         // fans re-applied after the mode change
         assert_eq!(t.f.get("sys/class/hwmon/hwmon4/pwm1"), "153");
 
+        t.f.set("sys/class/power_supply/ACAD/online", "0");
         t.d.ac_changed(false);
         std::thread::sleep(OWN_WRITE_WINDOW);
         t.f.set(PLATFORM_PROFILE, "performance");
         assert_eq!(t.d.platform_profile_changed("performance"), ModeEvent::Accepted(Mode::Turbo));
         assert!(t.d.modified());
+        t.f.set(PLATFORM_PROFILE, "low-power");
         assert_eq!(t.d.platform_profile_changed("low-power"), ModeEvent::Accepted(Mode::Eco));
         assert_eq!(t.f.get("sys/devices/system/cpu/cpu0/cpufreq/energy_performance_preference"), "power");
     }
@@ -658,13 +727,79 @@ mode = "turbo"
         assert_eq!(t.d.ppd_profiles(), vec!["power-saver", "balanced", "performance"]);
         t.d.ppd_set("power-saver").unwrap();
         assert_eq!(t.f.get(PLATFORM_PROFILE), "quiet");
-        let c = t.d.hold("performance", "game", "test").unwrap();
+        let c = t.d.hold("performance", "game", "test", ":1.5").unwrap();
         assert_eq!(t.f.get(PLATFORM_PROFILE), "performance");
         assert_eq!(t.d.holds().len(), 1);
         assert!(t.d.release(c));
         assert_eq!(t.f.get(PLATFORM_PROFILE), "quiet");
         assert!(!t.d.release(c));
-        assert!(t.d.hold("balanced", "", "").is_err());
+        assert!(t.d.hold("balanced", "", "", ":1.5").is_err());
+    }
+
+    #[test]
+    fn mode_key_reads_ac_fresh() {
+        let t = setup(Some(CFG)); // on AC, turbo applied
+        std::thread::sleep(OWN_WRITE_WINDOW);
+        t.f.set("sys/class/power_supply/ACAD/online", "0");
+        t.f.set(PLATFORM_PROFILE, "low-power");
+        assert_eq!(t.d.platform_profile_changed("low-power"), ModeEvent::Accepted(Mode::Eco));
+    }
+
+    #[test]
+    fn stale_mode_event_is_ignored() {
+        let t = setup(Some(CFG));
+        std::thread::sleep(OWN_WRITE_WINDOW);
+        assert_eq!(t.d.platform_profile_changed("low-power"), ModeEvent::Unchanged);
+    }
+
+    #[test]
+    fn invalid_config_is_never_overwritten() {
+        let t = setup(Some(CFG));
+        let path = t._dir.path().join("kestrel.toml");
+        std::fs::write(&path, "mode = = 1").unwrap();
+        assert!(t.d.reload().is_err());
+        assert!(matches!(t.d.set(&one("battery.charge_limit", Value::Int(80))), Err(Error::Failed(_))));
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "mode = = 1");
+        std::fs::write(&path, CFG).unwrap();
+        t.d.reload().unwrap();
+        t.d.put_profile("x", &one("mode", Value::str("quiet"))).unwrap();
+    }
+
+    #[test]
+    fn hold_fails_without_the_mode() {
+        let t = setup(Some(CFG));
+        t.f.set(kestrel_hw::PLATFORM_PROFILE_CHOICES, "low-power quiet balanced");
+        assert!(t.d.hold("performance", "g", "a", ":1.5").is_err());
+        assert!(t.d.holds().is_empty());
+    }
+
+    #[test]
+    fn user_mode_change_drops_holds() {
+        let t = setup(Some(CFG));
+        t.d.ppd_set("balanced").unwrap();
+        let c = t.d.hold("performance", "g", "a", ":1.5").unwrap();
+        t.d.set(&one("mode", Value::str("balanced"))).unwrap();
+        assert!(t.d.holds().is_empty());
+        assert_eq!(t.d.take_released(), vec![c]);
+        assert!(t.d.take_released().is_empty());
+        assert_eq!(t.f.get(PLATFORM_PROFILE), "balanced");
+        assert!(!t.d.release(c));
+    }
+
+    #[test]
+    fn release_owner_restores_when_none_remain() {
+        let t = setup(Some(CFG));
+        t.d.ppd_set("power-saver").unwrap();
+        let a = t.d.hold("performance", "g", "a", ":1.5").unwrap();
+        let b = t.d.hold("performance", "g", "a", ":1.6").unwrap();
+        assert!(!t.d.release_owner(":1.9"));
+        assert!(t.d.release_owner(":1.5"));
+        assert_eq!(t.d.take_released(), vec![a]);
+        assert_eq!(t.d.holds().len(), 1);
+        assert_eq!(t.f.get(PLATFORM_PROFILE), "performance");
+        assert!(t.d.release_owner(":1.6"));
+        assert_eq!(t.d.take_released(), vec![b]);
+        assert_eq!(t.f.get(PLATFORM_PROFILE), "quiet");
     }
 
     #[test]

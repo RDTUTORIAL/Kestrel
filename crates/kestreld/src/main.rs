@@ -71,6 +71,7 @@ async fn run(args: Args) -> Result<(), Box<dyn std::error::Error>> {
 
     watch::spawn_mode_watcher(daemon.clone(), conn.clone());
     watch::spawn_ac_watcher(daemon.clone(), conn.clone());
+    watch::spawn_owner_watcher(daemon.clone(), conn.clone());
     if !args.session {
         watch::spawn_resume_watcher(daemon.clone(), conn.clone());
     }
