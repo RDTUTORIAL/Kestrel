@@ -161,7 +161,9 @@ int kestrel_logo_probe(struct kestrel *k)
 	k->logo_sub[2].intensity = k->logo.color.b;
 	for (i = 0; i < 3; i++) {
 		k->logo_sub[i].channel = i;
+#ifdef KESTREL_HAS_MAX_INTENSITY
 		k->logo_sub[i].max_intensity = 255;
+#endif
 	}
 
 	k->logo_mc.num_colors = 3;

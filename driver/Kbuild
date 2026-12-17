@@ -1,3 +1,13 @@
 # SPDX-License-Identifier: GPL-2.0
 obj-m += kestrel_wmi.o
 kestrel_wmi-y := core.o wmi.o encode.o logo.o kbd.o battery.o
+
+# Older multicolor LED cores accept RGB directly without a per-channel limit.
+ifneq ($(shell grep -E '^[[:space:]]*unsigned int max_intensity;' $(srctree)/include/linux/led-class-multicolor.h),)
+ccflags-y += -DKESTREL_HAS_MAX_INTENSITY
+endif
+
+# Charge thresholds use the power supply extension API when available.
+ifneq ($(shell grep -w power_supply_register_extension $(srctree)/include/linux/power_supply.h),)
+ccflags-y += -DKESTREL_HAS_POWER_SUPPLY_EXT
+endif

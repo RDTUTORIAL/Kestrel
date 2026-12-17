@@ -37,6 +37,7 @@ static int batt_set(struct kestrel *k, u8 mask, bool on)
 	return 0;
 }
 
+#ifdef KESTREL_HAS_POWER_SUPPLY_EXT
 static const enum power_supply_property batt_props[] = {
 	POWER_SUPPLY_PROP_CHARGE_CONTROL_END_THRESHOLD,
 };
@@ -125,6 +126,8 @@ static int batt_remove(struct power_supply *psy, struct acpi_battery_hook *hook)
 	k->battery = NULL;
 	return 0;
 }
+
+#endif
 
 static ssize_t battery_calibration_show(struct device *dev,
 					struct device_attribute *attr, char *buf)
@@ -241,6 +244,7 @@ int kestrel_battery_probe(struct kestrel *k)
 		return 0;
 	if (st.functions & KESTREL_BATT_CALIBRATION)
 		k->caps |= KESTREL_CAP_CALIBRATION;
+#ifdef KESTREL_HAS_POWER_SUPPLY_EXT
 	if (!(st.functions & KESTREL_BATT_LIMIT))
 		return 0;
 
@@ -249,6 +253,9 @@ int kestrel_battery_probe(struct kestrel *k)
 	k->batt_hook.add_battery = batt_add;
 	k->batt_hook.remove_battery = batt_remove;
 	return devm_battery_hook_register(k->dev, &k->batt_hook);
+#else
+	return 0;
+#endif
 }
 
 void kestrel_battery_resume(struct kestrel *k)

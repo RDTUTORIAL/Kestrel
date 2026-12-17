@@ -381,10 +381,8 @@ static int kbd_probe_rgb(struct kestrel *k)
 		zone->sub[0].color_index = LED_COLOR_ID_RED;
 		zone->sub[1].color_index = LED_COLOR_ID_GREEN;
 		zone->sub[2].color_index = LED_COLOR_ID_BLUE;
-		for (i = 0; i < 3; i++) {
+		for (i = 0; i < 3; i++)
 			zone->sub[i].channel = i;
-			zone->sub[i].max_intensity = 255;
-		}
 		zone->mc.num_colors = 3;
 		zone->mc.subled_info = zone->sub;
 		zone->mc.led_cdev.name = kbd_zone_names[z];
