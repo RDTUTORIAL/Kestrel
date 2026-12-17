@@ -1,0 +1,679 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! The daemon's state and behaviour, independent of D-Bus.
+
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+use std::sync::{Mutex, MutexGuard};
+use std::time::{Duration, Instant};
+
+use kestrel_core::apply::{self, Report};
+use kestrel_core::eco::eco_skip;
+use kestrel_core::hwmap;
+use kestrel_core::keys::{self, Scope};
+use kestrel_core::{Config, Mode, Rules, Settings, State, Value};
+use kestrel_hw::Hw;
+use tracing::{info, warn};
+
+const OWN_WRITE_WINDOW: Duration = Duration::from_secs(1);
+const FAN_KEYS: [&str; 2] = ["fan.cpu", "fan.gpu"];
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Error {
+    InvalidValue(String),
+    NotFound(String),
+    Failed(String),
+}
+
+pub type Result<T> = std::result::Result<T, Error>;
+
+#[derive(Clone, Debug)]
+pub struct Hold {
+    pub mode: Mode,
+    pub reason: String,
+    pub app_id: String,
+}
+
+struct Inner {
+    config: Config,
+    config_error: String,
+    active_profile: String,
+    modified: bool,
+    on_ac: bool,
+    /// Values the daemon last wrote, re-sent after resume and mode changes.
+    live: Settings,
+    last_mode: Option<Mode>,
+    own_write_at: Option<Instant>,
+    holds: BTreeMap<u32, Hold>,
+    next_cookie: u32,
+    mode_before_holds: Option<Mode>,
+}
+
+pub struct Daemon {
+    pub hw: Hw,
+    config_path: PathBuf,
+    state_path: PathBuf,
+    inner: Mutex<Inner>,
+}
+
+/// What a `platform_profile` change led to.
+#[derive(Debug, PartialEq, Eq)]
+pub enum ModeEvent {
+    Unchanged,
+    Accepted(Mode),
+    Skipped { to: Mode },
+}
+
+impl Daemon {
+    pub fn new(hw: Hw, config_path: PathBuf, state_path: PathBuf) -> Self {
+        Self {
+            hw,
+            config_path,
+            state_path,
+            inner: Mutex::new(Inner {
+                config: Config::default(),
+                config_error: String::new(),
+                active_profile: String::new(),
+                modified: false,
+                on_ac: true,
+                live: Settings::new(),
+                last_mode: None,
+                own_write_at: None,
+                holds: BTreeMap::new(),
+                next_cookie: 1,
+                mode_before_holds: None,
+            }),
+        }
+    }
+
+    fn lock(&self) -> MutexGuard<'_, Inner> {
+        self.inner.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Loads the configuration, applies battery settings and the start profile.
+    pub fn startup(&self) {
+        let mut g = self.lock();
+        match Config::load(&self.config_path) {
+            Ok(Some(c)) => g.config = c,
+            Ok(None) => {
+                let mut c = Config::default();
+                c.profiles.insert("default".into(), hwmap::capture(&self.hw));
+                c.active = Some("default".into());
+                info!("no configuration found; captured the current state as profile `default`");
+                if let Err(e) = c.save(&self.config_path) {
+                    warn!("could not write {}: {e}", self.config_path.display());
+                }
+                g.config = c;
+            }
+            Err(e) => {
+                warn!("{e}");
+                g.config_error = e;
+            }
+        }
+        let state = State::load(&self.state_path);
+        g.active_profile = state.last_profile.unwrap_or_default();
+        g.on_ac = self.hw.on_ac().unwrap_or(true);
+        g.last_mode = self.read_mode();
+
+        let battery = g.config.battery_settings();
+        log_report("battery", &apply::apply(&self.hw, &battery));
+
+        let rule = if g.on_ac { g.config.rules.on_ac.clone() } else { g.config.rules.on_battery.clone() };
+        if let Some(name) = rule.or_else(|| g.config.active.clone()) {
+            let _ = self.apply_locked(&mut g, &name, false);
+        }
+    }
+
+    fn read_mode(&self) -> Option<Mode> {
+        hwmap::read(&self.hw, "mode").and_then(|v| v.as_str().and_then(Mode::from_name))
+    }
+
+    fn save_state(&self, g: &Inner) {
+        let s = State {
+            last_profile: (!g.active_profile.is_empty()).then(|| g.active_profile.clone()),
+            modified: g.modified,
+        };
+        if let Err(e) = s.save(&self.state_path) {
+            warn!("could not write {}: {e}", self.state_path.display());
+        }
+    }
+
+    fn save_config(&self, g: &Inner) -> Result<()> {
+        g.config
+            .save(&self.config_path)
+            .map_err(|e| Error::Failed(format!("could not write {}: {e}", self.config_path.display())))
+    }
+
+    /// Writes settings and records what succeeded.
+    fn write_locked(&self, g: &mut Inner, settings: &Settings) -> Report {
+        let report = apply::apply(&self.hw, settings);
+        for (k, v) in settings {
+            if report.get(k).is_some_and(|r| r == "ok") {
+                g.live.insert(k.clone(), v.clone());
+                if k == "mode" {
+                    g.last_mode = v.as_str().and_then(Mode::from_name);
+                    g.own_write_at = Some(Instant::now());
+                }
+            }
+        }
+        report
+    }
+
+    fn apply_locked(&self, g: &mut Inner, name: &str, make_active: bool) -> Result<Report> {
+        let profile = g
+            .config
+            .profiles
+            .get(name)
+            .cloned()
+            .ok_or_else(|| Error::NotFound(format!("no profile named `{name}`")))?;
+        let report = self.write_locked(g, &profile);
+        log_report(&format!("profile {name}"), &report);
+        g.active_profile = name.to_string();
+        g.modified = false;
+        if make_active && g.config.active.as_deref() != Some(name) {
+            g.config.active = Some(name.to_string());
+            self.save_config(g)?;
+        }
+        self.save_state(g);
+        Ok(report)
+    }
+
+    pub fn apply_profile(&self, name: &str) -> Result<Report> {
+        let mut g = self.lock();
+        self.apply_locked(&mut g, name, true)
+    }
+
+    /// Live change. Profile keys mark the profile modified; battery keys are
+    /// saved to the configuration.
+    pub fn set(&self, settings: &Settings) -> Result<Report> {
+        let valid = keys::validate_settings(settings, None).map_err(Error::InvalidValue)?;
+        let mut g = self.lock();
+        let report = self.write_locked(&mut g, &valid);
+        let mut config_changed = false;
+        for (k, v) in &valid {
+            let ok = report.get(k).is_some_and(|r| r == "ok");
+            match keys::def(k).map(|d| d.scope) {
+                Some(Scope::Global) if ok => {
+                    g.config.set_battery(k, v.clone()).map_err(Error::InvalidValue)?;
+                    config_changed = true;
+                }
+                Some(Scope::Profile) if ok => g.modified = true,
+                _ => {}
+            }
+        }
+        if config_changed {
+            self.save_config(&g)?;
+        }
+        self.save_state(&g);
+        Ok(report)
+    }
+
+    /// Current value of every supported key plus fan RPM.
+    pub fn state(&self) -> Settings {
+        let mut s: Settings = hwmap::capabilities(&self.hw)
+            .into_iter()
+            .filter_map(|k| hwmap::read(&self.hw, k).map(|v| (k.to_string(), v)))
+            .collect();
+        s.extend(hwmap::fan_rpms(&self.hw));
+        s
+    }
+
+    pub fn capabilities(&self) -> Vec<String> {
+        hwmap::capabilities(&self.hw).into_iter().map(String::from).collect()
+    }
+
+    pub fn mode(&self) -> Option<Mode> {
+        self.read_mode()
+    }
+
+    pub fn active_profile(&self) -> String {
+        self.lock().active_profile.clone()
+    }
+
+    pub fn modified(&self) -> bool {
+        self.lock().modified
+    }
+
+    pub fn on_ac(&self) -> bool {
+        self.lock().on_ac
+    }
+
+    pub fn profiles(&self) -> Vec<String> {
+        self.lock().config.profiles.keys().cloned().collect()
+    }
+
+    pub fn config_error(&self) -> String {
+        self.lock().config_error.clone()
+    }
+
+    pub fn get_profile(&self, name: &str) -> Result<Settings> {
+        self.lock()
+            .config
+            .profiles
+            .get(name)
+            .cloned()
+            .ok_or_else(|| Error::NotFound(format!("no profile named `{name}`")))
+    }
+
+    pub fn put_profile(&self, name: &str, settings: &Settings) -> Result<()> {
+        if name.is_empty() {
+            return Err(Error::InvalidValue("profile name is empty".into()));
+        }
+        let valid = keys::validate_settings(settings, Some(Scope::Profile)).map_err(Error::InvalidValue)?;
+        let mut g = self.lock();
+        g.config.profiles.insert(name.to_string(), valid);
+        self.save_config(&g)
+    }
+
+    /// Stores the current state, including zone colours set since start.
+    pub fn save_profile(&self, name: &str) -> Result<()> {
+        let mut snapshot = hwmap::capture(&self.hw);
+        {
+            let g = self.lock();
+            for (k, v) in &g.live {
+                if k.starts_with("kbd.zone") {
+                    snapshot.insert(k.clone(), v.clone());
+                }
+            }
+        }
+        self.put_profile(name, &snapshot)?;
+        let mut g = self.lock();
+        g.active_profile = name.to_string();
+        g.modified = false;
+        self.save_state(&g);
+        Ok(())
+    }
+
+    pub fn delete_profile(&self, name: &str) -> Result<()> {
+        let mut g = self.lock();
+        if !g.config.profiles.contains_key(name) {
+            return Err(Error::NotFound(format!("no profile named `{name}`")));
+        }
+        let r = &g.config.rules;
+        if g.config.active.as_deref() == Some(name)
+            || r.on_ac.as_deref() == Some(name)
+            || r.on_battery.as_deref() == Some(name)
+        {
+            return Err(Error::InvalidValue(format!(
+                "profile `{name}` is in use as the active profile or by a rule"
+            )));
+        }
+        g.config.profiles.remove(name);
+        self.save_config(&g)
+    }
+
+    pub fn rules(&self) -> (Rules, Option<String>) {
+        let g = self.lock();
+        (g.config.rules.clone(), g.config.active.clone())
+    }
+
+    /// Each argument is `None` to keep, `Some(None)` to clear, `Some(Some(x))` to set.
+    pub fn set_rules(
+        &self,
+        on_ac: Option<Option<String>>,
+        on_battery: Option<Option<String>>,
+        skip_eco_on_ac: Option<bool>,
+        active: Option<String>,
+    ) -> Result<()> {
+        let mut g = self.lock();
+        let mut c = g.config.clone();
+        if let Some(v) = on_ac {
+            c.rules.on_ac = v;
+        }
+        if let Some(v) = on_battery {
+            c.rules.on_battery = v;
+        }
+        if let Some(v) = skip_eco_on_ac {
+            c.rules.skip_eco_on_ac = v;
+        }
+        if let Some(v) = active {
+            c.active = Some(v);
+        }
+        c.validate().map_err(Error::InvalidValue)?;
+        g.config = c;
+        self.save_config(&g)
+    }
+
+    pub fn calibrate(&self, start: bool) -> Result<()> {
+        let _g = self.lock();
+        let r = hwmap::calibrate(&self.hw, start);
+        match apply::outcome(&r).as_str() {
+            "ok" => Ok(()),
+            other => Err(Error::Failed(format!("battery calibration: {other}"))),
+        }
+    }
+
+    /// Re-reads the configuration; keeps the old one if the file is invalid.
+    pub fn reload(&self) -> Result<()> {
+        let mut g = self.lock();
+        match Config::load(&self.config_path) {
+            Ok(Some(c)) => {
+                g.config = c;
+                g.config_error.clear();
+                Ok(())
+            }
+            Ok(None) => Err(Error::NotFound(format!("{} does not exist", self.config_path.display()))),
+            Err(e) => {
+                warn!("{e}");
+                g.config_error = e.clone();
+                Err(Error::InvalidValue(e))
+            }
+        }
+    }
+
+    /// Called by the AC watcher. Returns true if the state changed.
+    pub fn ac_changed(&self, on_ac: bool) -> bool {
+        let mut g = self.lock();
+        if g.on_ac == on_ac {
+            return false;
+        }
+        g.on_ac = on_ac;
+        info!("charger {}", if on_ac { "connected" } else { "disconnected" });
+        let rule = if on_ac { g.config.rules.on_ac.clone() } else { g.config.rules.on_battery.clone() };
+        if let Some(name) = rule {
+            let _ = self.apply_locked(&mut g, &name, false);
+        }
+        true
+    }
+
+    /// Called by the `platform_profile` watcher with the file's new value.
+    pub fn platform_profile_changed(&self, value: &str) -> ModeEvent {
+        let Some(new) = Mode::from_platform(value) else { return ModeEvent::Unchanged };
+        let mut g = self.lock();
+        if g.last_mode == Some(new) {
+            return ModeEvent::Unchanged;
+        }
+        let own = g.own_write_at.is_some_and(|t| t.elapsed() < OWN_WRITE_WINDOW);
+        let prev = g.last_mode;
+        g.last_mode = Some(new);
+        if let Some(to) = eco_skip(prev, new, g.on_ac, g.config.rules.skip_eco_on_ac, own) {
+            info!("mode key reached eco on AC; skipping to {}", to.name());
+            let mut s = Settings::new();
+            s.insert("mode".into(), Value::str(to.name()));
+            self.write_locked(&mut g, &s);
+            self.reapply_fans(&mut g);
+            return ModeEvent::Skipped { to };
+        }
+        if !own {
+            g.modified = true;
+            g.live.insert("mode".into(), Value::str(new.name()));
+            if let Some(r) = hwmap::write_epp(&self.hw, new) {
+                if r.is_err() {
+                    warn!("could not set the CPU energy preference for {}", new.name());
+                }
+            }
+            self.reapply_fans(&mut g);
+            self.save_state(&g);
+        }
+        ModeEvent::Accepted(new)
+    }
+
+    fn reapply_fans(&self, g: &mut Inner) {
+        let fans: Settings = FAN_KEYS
+            .iter()
+            .filter_map(|k| g.live.get(*k).map(|v| (k.to_string(), v.clone())))
+            .filter(|(_, v)| v.as_str() != Some("auto"))
+            .collect();
+        if !fans.is_empty() {
+            log_report("fans after mode change", &self.write_locked(g, &fans));
+        }
+    }
+
+    /// After resume: the driver restores lighting; restore mode, EPP and fans.
+    pub fn resumed(&self) {
+        let mut g = self.lock();
+        let s: Settings = ["mode", "fan.cpu", "fan.gpu"]
+            .iter()
+            .filter_map(|k| g.live.get(*k).map(|v| (k.to_string(), v.clone())))
+            .collect();
+        if !s.is_empty() {
+            log_report("resume", &self.write_locked(&mut g, &s));
+        }
+    }
+
+    // power-profiles-daemon compatibility
+
+    pub fn ppd_profile(&self) -> &'static str {
+        self.read_mode().map(Mode::ppd).unwrap_or("balanced")
+    }
+
+    pub fn ppd_profiles(&self) -> Vec<&'static str> {
+        let choices = self.hw.read(kestrel_hw::PLATFORM_PROFILE_CHOICES).unwrap_or_default();
+        let has = |m: Mode| choices.split_whitespace().any(|c| c == m.platform());
+        let mut out = Vec::new();
+        if has(Mode::Eco) || has(Mode::Quiet) {
+            out.push("power-saver");
+        }
+        if has(Mode::Balanced) {
+            out.push("balanced");
+        }
+        if has(Mode::Performance) || has(Mode::Turbo) {
+            out.push("performance");
+        }
+        out
+    }
+
+    pub fn ppd_set(&self, profile: &str) -> Result<()> {
+        let mode = Mode::from_ppd(profile)
+            .ok_or_else(|| Error::InvalidValue(format!("unknown profile `{profile}`")))?;
+        let mut s = Settings::new();
+        s.insert("mode".into(), Value::str(mode.name()));
+        let r = self.set(&s)?;
+        if apply::all_ok(&r) { Ok(()) } else { Err(Error::Failed(format!("{r:?}"))) }
+    }
+
+    pub fn hold(&self, profile: &str, reason: &str, app_id: &str) -> Result<u32> {
+        let mode = Mode::from_ppd(profile).filter(|_| profile != "balanced").ok_or_else(|| {
+            Error::InvalidValue(format!("only power-saver or performance can be held, not `{profile}`"))
+        })?;
+        let mut g = self.lock();
+        if g.holds.is_empty() {
+            g.mode_before_holds = g.last_mode;
+        }
+        let cookie = g.next_cookie;
+        g.next_cookie += 1;
+        g.holds.insert(cookie, Hold { mode, reason: reason.into(), app_id: app_id.into() });
+        let mut s = Settings::new();
+        s.insert("mode".into(), Value::str(mode.name()));
+        self.write_locked(&mut g, &s);
+        Ok(cookie)
+    }
+
+    /// Returns false if the cookie is unknown.
+    pub fn release(&self, cookie: u32) -> bool {
+        let mut g = self.lock();
+        if g.holds.remove(&cookie).is_none() {
+            return false;
+        }
+        let next = match g.holds.values().last() {
+            Some(h) => Some(h.mode),
+            None => g.mode_before_holds.take(),
+        };
+        if let Some(m) = next {
+            let mut s = Settings::new();
+            s.insert("mode".into(), Value::str(m.name()));
+            self.write_locked(&mut g, &s);
+        }
+        true
+    }
+
+    pub fn holds(&self) -> Vec<Hold> {
+        self.lock().holds.values().cloned().collect()
+    }
+}
+
+fn log_report(what: &str, report: &Report) {
+    for (k, v) in report {
+        if v != "ok" {
+            warn!("{what}: {k}: {v}");
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use kestrel_hw::PLATFORM_PROFILE;
+    use kestrel_hw::fake::FakeSysfs;
+
+    struct T {
+        f: FakeSysfs,
+        d: Daemon,
+        _dir: tempfile::TempDir,
+    }
+
+    fn setup(config: Option<&str>) -> T {
+        let f = FakeSysfs::new();
+        let dir = tempfile::tempdir().unwrap();
+        let cp = dir.path().join("kestrel.toml");
+        if let Some(c) = config {
+            std::fs::write(&cp, c).unwrap();
+        }
+        let d = Daemon::new(f.hw(), cp, dir.path().join("state.toml"));
+        d.startup();
+        T { f, d, _dir: dir }
+    }
+
+    fn one(k: &str, v: Value) -> Settings {
+        let mut s = Settings::new();
+        s.insert(k.into(), v);
+        s
+    }
+
+    const CFG: &str = r##"
+active = "daily"
+[rules]
+on_ac = "gaming"
+on_battery = "daily"
+[battery]
+charge_limit = 80
+[profiles.daily]
+mode = "balanced"
+"fan.cpu" = "auto"
+[profiles.gaming]
+mode = "turbo"
+"fan.cpu" = 60
+"##;
+
+    #[test]
+    fn first_start_captures_default() {
+        let t = setup(None);
+        assert_eq!(t.d.profiles(), vec!["default"]);
+        assert_eq!(t.d.active_profile(), "default");
+        let text = std::fs::read_to_string(t._dir.path().join("kestrel.toml")).unwrap();
+        assert!(text.contains("[profiles.default]"), "{text}");
+    }
+
+    #[test]
+    fn start_applies_battery_and_ac_rule() {
+        let t = setup(Some(CFG));
+        assert_eq!(t.f.get("sys/class/power_supply/BAT1/charge_control_end_threshold"), "80");
+        assert_eq!(t.f.get(PLATFORM_PROFILE), "performance");
+        assert_eq!(t.d.active_profile(), "gaming");
+        assert_eq!(t.f.get("sys/class/hwmon/hwmon4/pwm1"), "153");
+    }
+
+    #[test]
+    fn ac_change_applies_rule_once() {
+        let t = setup(Some(CFG));
+        assert!(t.d.ac_changed(false));
+        assert_eq!(t.f.get(PLATFORM_PROFILE), "balanced");
+        assert_eq!(t.d.active_profile(), "daily");
+        assert!(!t.d.ac_changed(false));
+    }
+
+    #[test]
+    fn live_set_marks_modified_and_saves_battery() {
+        let t = setup(Some(CFG));
+        let r = t.d.set(&one("kbd.zone1", Value::str("#00ff00"))).unwrap();
+        assert_eq!(r["kbd.zone1"], "ok");
+        assert!(t.d.modified());
+        t.d.set(&one("battery.usb_floor", Value::Int(20))).unwrap();
+        let text = std::fs::read_to_string(t._dir.path().join("kestrel.toml")).unwrap();
+        assert!(text.contains("usb_floor = 20"), "{text}");
+        assert_eq!(
+            t.d.set(&one("kbd.speed", Value::Int(12))),
+            Err(Error::InvalidValue("`kbd.speed` must be 1-9, got `12`".into()))
+        );
+    }
+
+    #[test]
+    fn apply_profile_sets_active_and_save_keeps_zones() {
+        let t = setup(Some(CFG));
+        t.d.apply_profile("daily").unwrap();
+        assert_eq!(t.d.rules().1.as_deref(), Some("daily"));
+        t.d.set(&one("kbd.zone2", Value::str("#123456"))).unwrap();
+        t.d.save_profile("mine").unwrap();
+        let p = t.d.get_profile("mine").unwrap();
+        assert_eq!(p["kbd.zone2"], Value::str("#123456"));
+        assert!(!t.d.modified());
+        assert!(t.d.delete_profile("gaming").is_err(), "in use by on_ac");
+        t.d.delete_profile("mine").unwrap();
+        assert!(matches!(t.d.get_profile("mine"), Err(Error::NotFound(_))));
+    }
+
+    #[test]
+    fn mode_key_skips_eco_on_ac_only() {
+        let t = setup(Some(CFG)); // on AC, turbo applied by rule
+        std::thread::sleep(OWN_WRITE_WINDOW);
+        t.f.set(PLATFORM_PROFILE, "low-power");
+        assert_eq!(t.d.platform_profile_changed("low-power"), ModeEvent::Skipped { to: Mode::Quiet });
+        assert_eq!(t.f.get(PLATFORM_PROFILE), "quiet");
+        // quiet after our own write is not a new change
+        assert_eq!(t.d.platform_profile_changed("quiet"), ModeEvent::Unchanged);
+        // fans re-applied after the mode change
+        assert_eq!(t.f.get("sys/class/hwmon/hwmon4/pwm1"), "153");
+
+        t.d.ac_changed(false);
+        std::thread::sleep(OWN_WRITE_WINDOW);
+        t.f.set(PLATFORM_PROFILE, "performance");
+        assert_eq!(t.d.platform_profile_changed("performance"), ModeEvent::Accepted(Mode::Turbo));
+        assert!(t.d.modified());
+        assert_eq!(t.d.platform_profile_changed("low-power"), ModeEvent::Accepted(Mode::Eco));
+        assert_eq!(t.f.get("sys/devices/system/cpu/cpu0/cpufreq/energy_performance_preference"), "power");
+    }
+
+    #[test]
+    fn invalid_config_is_reported_and_old_one_kept() {
+        let t = setup(Some(CFG));
+        std::fs::write(t._dir.path().join("kestrel.toml"), "mode = = 1").unwrap();
+        assert!(matches!(t.d.reload(), Err(Error::InvalidValue(_))));
+        assert!(t.d.config_error().contains("line 1"));
+        assert_eq!(t.d.profiles(), vec!["daily", "gaming"]);
+    }
+
+    #[test]
+    fn rules_are_validated() {
+        let t = setup(Some(CFG));
+        assert!(t.d.set_rules(Some(Some("nope".into())), None, None, None).is_err());
+        t.d.set_rules(Some(None), None, Some(false), None).unwrap();
+        let (r, _) = t.d.rules();
+        assert_eq!(r.on_ac, None);
+        assert!(!r.skip_eco_on_ac);
+    }
+
+    #[test]
+    fn ppd_compat_and_holds() {
+        let t = setup(Some(CFG));
+        assert_eq!(t.d.ppd_profile(), "performance");
+        assert_eq!(t.d.ppd_profiles(), vec!["power-saver", "balanced", "performance"]);
+        t.d.ppd_set("power-saver").unwrap();
+        assert_eq!(t.f.get(PLATFORM_PROFILE), "quiet");
+        let c = t.d.hold("performance", "game", "test").unwrap();
+        assert_eq!(t.f.get(PLATFORM_PROFILE), "performance");
+        assert_eq!(t.d.holds().len(), 1);
+        assert!(t.d.release(c));
+        assert_eq!(t.f.get(PLATFORM_PROFILE), "quiet");
+        assert!(!t.d.release(c));
+        assert!(t.d.hold("balanced", "", "").is_err());
+    }
+
+    #[test]
+    fn resume_rewrites_mode_and_fans() {
+        let t = setup(Some(CFG));
+        t.f.set(PLATFORM_PROFILE, "balanced");
+        t.f.set("sys/class/hwmon/hwmon4/pwm1_enable", "2");
+        t.d.resumed();
+        assert_eq!(t.f.get(PLATFORM_PROFILE), "performance");
+        assert_eq!(t.f.get("sys/class/hwmon/hwmon4/pwm1_enable"), "1");
+    }
+}

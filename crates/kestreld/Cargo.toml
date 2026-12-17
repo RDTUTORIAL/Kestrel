@@ -1,0 +1,22 @@
+[package]
+name = "kestreld"
+description = "Kestrel settings daemon"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+kestrel-hw.workspace = true
+kestrel-core.workspace = true
+clap.workspace = true
+futures-util.workspace = true
+libc.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+zbus.workspace = true
+
+[dev-dependencies]
+kestrel-hw = { workspace = true, features = ["fake"] }
+tempfile.workspace = true

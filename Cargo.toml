@@ -3,6 +3,7 @@ resolver = "3"
 members = [
     "crates/kestrel-hw",
     "crates/kestrel-core",
+    "crates/kestreld",
 ]
 
 [workspace.package]
