@@ -2435,7 +2435,7 @@ dependencies = [
 
 [[package]]
 name = "kestrel-client"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "kestrel-core",
  "zbus",
@@ -2443,7 +2443,7 @@ dependencies = [
 
 [[package]]
 name = "kestrel-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "kestrel-hw",
  "serde",
@@ -2453,7 +2453,7 @@ dependencies = [
 
 [[package]]
 name = "kestrel-gui"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "clap",
  "futures-util",
@@ -2470,14 +2470,14 @@ dependencies = [
 
 [[package]]
 name = "kestrel-hw"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "tempfile",
 ]
 
 [[package]]
 name = "kestrelctl"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "clap",
  "futures-util",
@@ -2492,7 +2492,7 @@ dependencies = [
 
 [[package]]
 name = "kestreld"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "clap",
  "futures-util",
