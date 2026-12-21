@@ -103,9 +103,13 @@ where byte 0 is the status (0 = success).
 - **`SetGamingKBBacklight` (method 20)** takes 16 bytes: `[mode, speed, brightness, 0, direction, R, G, B, 3, device, 0…]`.
   - Modes: 0 static, 1 breathing, 2 neon, 3 wave, 4 shifting, 5 zoom, 6 meteor, 7 twinkling.
   - Speed 1–9, brightness 0–100. Direction 1 right, 2 left, 3 up, 4 down (wave only). Device 1 = keyboard.
-  - `GetGamingKBBacklight(1)` returns `[status, mode, speed, brightness, ?, direction, R, G, B, 3 at offset 9, …]`.
+  - After a lighting write, `GetGamingKBBacklight(1)` returns `[status, mode, speed, brightness, ?, direction, R, G, B, 3 at offset 9, …]`.
     The effect colour is at offsets 6-8, verified: after writing breathing with `255 128 0` it read
     `00 01 05 64 ff 01 ff 80 00 03 00 00 00 00 00 00`. All zero means no colour set.
+  - On PHN16-72 BIOS V1.10, the static state after boot also returned
+    `00 00 00 64 ff 00 00 00 00 00 00 00 00 00 00 00`. After applying a static
+    profile, byte 9 changed to `03`. Accept the initial pattern only on this
+    model, with brightness in the range 0–100. Other models still require `03`.
 - **`SetGamingRgbKb` (method 6)** takes `zone_bit | R<<8 | G<<16 | B<<24`, with zone bits 1, 2, 4, 8.
   Send it once per zone.
 - **Static sequence:** SetGamingLED zone mask, then KBBacklight in mode 0, then RgbKb for each zone.

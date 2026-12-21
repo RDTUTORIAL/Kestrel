@@ -157,5 +157,5 @@ module_init(kestrel_init);
 module_exit(kestrel_exit);
 
 MODULE_DESCRIPTION("Acer gaming laptop lighting and battery controls");
-MODULE_VERSION("0.2.0");
+MODULE_VERSION("0.2.1");
 MODULE_LICENSE("GPL");

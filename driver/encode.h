@@ -66,7 +66,8 @@ void kestrel_kbd_backlight_buf(const struct kestrel_kbd_state *s,
 			       u8 buf[KESTREL_KBD_BUF_LEN]);
 void kestrel_kbd_zone_mask_buf(u8 mask, u8 buf[KESTREL_KBD_BUF_LEN]);
 u64 kestrel_kbd_zone_arg(unsigned int zone, struct kestrel_rgb c);
-int kestrel_kbd_parse(const u8 *out, size_t len, struct kestrel_kbd_state *s);
+int kestrel_kbd_parse(const u8 *out, size_t len, bool phn16_72,
+		      struct kestrel_kbd_state *s);
 
 /* Keyboard idle timeout (APGeAction) */
 #define KESTREL_TIMEOUT_DEFAULT	30	/* firmware behaviour before the first write */

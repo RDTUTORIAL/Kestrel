@@ -360,7 +360,9 @@ static int kbd_probe_rgb(struct kestrel *k)
 	if (kestrel_wmi_call(k, KESTREL_GUID_GAMING, KESTREL_M_GET_KBBL,
 			     &arg, sizeof(arg), out, &len))
 		return 0;
-	if (kestrel_kbd_parse(out, len, &k->kbd))
+	if (kestrel_kbd_parse(out, len,
+			      dmi_match(DMI_PRODUCT_NAME, "Predator PHN16-72"),
+			      &k->kbd))
 		return 0;
 	k->caps |= KESTREL_CAP_KBD_RGB;
 

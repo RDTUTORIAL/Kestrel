@@ -82,6 +82,9 @@ static void test_kbd(void)
 		0x00, 0x00, 0x00, 0x64, 0xff, 0x00, 0x00, 0x00,
 		0x00, 0x03, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
 	};
+	const u8 phn16_boot[KESTREL_KBD_BUF_LEN] = {
+		0x00, 0x00, 0x00, 0x64, 0xff,
+	};
 	const u8 out_breathing[] = {
 		0x00, 0x01, 0x05, 0x64, 0xff, 0x01, 0xff, 0x80,
 		0x00, 0x03, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
@@ -117,7 +120,7 @@ static void test_kbd(void)
 	CHECK_EQ(kestrel_kbd_zone_arg(3, (struct kestrel_rgb){ 0xff, 0xff, 0xff }), 0xffffff08ULL);
 
 	/* verified read-back after the static write */
-	CHECK_EQ(kestrel_kbd_parse(out, sizeof(out), &p), 0);
+	CHECK_EQ(kestrel_kbd_parse(out, sizeof(out), false, &p), 0);
 	CHECK_EQ(p.effect, KESTREL_KBD_STATIC);
 	CHECK_EQ(p.brightness, 100);
 	CHECK_EQ(p.speed, 5);
@@ -127,19 +130,40 @@ static void test_kbd(void)
 	CHECK_EQ(p.effect_color.b, 255);
 
 	/* verified: breathing with colour 255 128 0 */
-	CHECK_EQ(kestrel_kbd_parse(out_breathing, sizeof(out_breathing), &p), 0);
+	CHECK_EQ(kestrel_kbd_parse(out_breathing, sizeof(out_breathing), false, &p), 0);
 	CHECK_EQ(p.effect, KESTREL_KBD_BREATHING);
 	CHECK_EQ(p.effect_color.r, 255);
 	CHECK_EQ(p.effect_color.g, 128);
 	CHECK_EQ(p.effect_color.b, 0);
 
+	/* PHN16-72 V1.10 after boot, before the first RGB write. */
+	CHECK_EQ(kestrel_kbd_parse(phn16_boot, sizeof(phn16_boot), true, &p), 0);
+	CHECK_EQ(p.effect, KESTREL_KBD_STATIC);
+	CHECK_EQ(p.brightness, 100);
+
 	memcpy(out_bad, out, sizeof(out));
 	out_bad[9] = 0x00;
-	CHECK_EQ(kestrel_kbd_parse(out_bad, sizeof(out_bad), &p), -ENODEV);
+	/* Other models still require the marker, even for this exact packet. */
+	CHECK_EQ(kestrel_kbd_parse(out_bad, sizeof(out_bad), false, &p), -ENODEV);
+	CHECK_EQ(kestrel_kbd_parse(out_bad, 10, true, &p), -ENODEV);
+	out_bad[3] = 0;
+	CHECK_EQ(kestrel_kbd_parse(out_bad, sizeof(out_bad), true, &p), 0);
+	CHECK_EQ(p.brightness, 0);
+	out_bad[3] = 101;
+	CHECK_EQ(kestrel_kbd_parse(out_bad, sizeof(out_bad), true, &p), -ENODEV);
+	out_bad[3] = 50;
+	out_bad[9] = 2;
+	CHECK_EQ(kestrel_kbd_parse(out_bad, sizeof(out_bad), true, &p), -ENODEV);
+	out_bad[9] = 0;
+	out_bad[1] = KESTREL_KBD_WAVE;
+	CHECK_EQ(kestrel_kbd_parse(out_bad, sizeof(out_bad), true, &p), -ENODEV);
+	memset(out_bad, 0, sizeof(out_bad));
+	CHECK_EQ(kestrel_kbd_parse(out_bad, sizeof(out_bad), true, &p), -ENODEV);
+
 	memcpy(out_bad, out, sizeof(out));
 	out_bad[0] = 0x01;
-	CHECK_EQ(kestrel_kbd_parse(out_bad, sizeof(out_bad), &p), -EIO);
-	CHECK_EQ(kestrel_kbd_parse(out, 9, &p), -EIO);
+	CHECK_EQ(kestrel_kbd_parse(out_bad, sizeof(out_bad), false, &p), -EIO);
+	CHECK_EQ(kestrel_kbd_parse(out, 9, false, &p), -EIO);
 }
 
 /* SMBIOS type 170 as read from /sys/firmware/dmi/entries/170-0/raw on the PHN16-72 */

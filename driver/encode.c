@@ -82,12 +82,20 @@ u64 kestrel_kbd_zone_arg(unsigned int zone, struct kestrel_rgb c)
 	       (u64)c.b << 24;
 }
 
-int kestrel_kbd_parse(const u8 *out, size_t len, struct kestrel_kbd_state *s)
+int kestrel_kbd_parse(const u8 *out, size_t len, bool phn16_72,
+		      struct kestrel_kbd_state *s)
 {
 	if (len < 10 || out[0])
 		return -EIO;
-	if (out[9] != 0x03)
-		return -ENODEV;
+	if (out[9] != 0x03) {
+		/* PHN16-72 V1.10 may omit the marker in its static boot state. */
+		static const u8 boot_tail[KESTREL_KBD_BUF_LEN - 4] = { 0xff };
+
+		if (!phn16_72 || len != KESTREL_KBD_BUF_LEN ||
+		    out[1] != KESTREL_KBD_STATIC || out[2] || out[3] > 100 ||
+		    memcmp(out + 4, boot_tail, sizeof(boot_tail)))
+			return -ENODEV;
+	}
 	if (out[1] > KESTREL_KBD_EFFECT_MAX)
 		return -EIO;
 

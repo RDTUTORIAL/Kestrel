@@ -166,7 +166,7 @@ Skip the first two lines if you only installed kernel modes.
 
 ```sh
 sudo modprobe -r kestrel_wmi
-sudo dkms remove kestrel-wmi/0.2.0 --all
+sudo dkms remove kestrel-wmi/0.2.1 --all
 sudo rm -f /usr/bin/kestrel /usr/share/applications/org.kestrel.Kestrel.desktop \
     /usr/share/icons/hicolor/scalable/apps/org.kestrel.Kestrel.svg
 ```
