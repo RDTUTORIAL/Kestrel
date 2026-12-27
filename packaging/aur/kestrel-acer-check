@@ -1,0 +1,69 @@
+#!/usr/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Installed by the Arch package. Use the release's exact DMI and feature checks.
+set -euo pipefail
+
+validate_access() {
+    local sys=$1 grant=$2 version param unit state
+    check_hardware "$sys" || return 1
+    # A combined model can opt out of RGB, including when headers are absent.
+    if [[ $scope == rgb+mode && $grant == "$model_code mode" ]]; then scope=mode; fi
+    if [[ $grant != "$model_code $scope" ]]; then
+        echo 'Missing or mismatched access approval. Run kestrel-acer-check again.' >&2
+        return 1
+    fi
+    if [[ $scope == full ]]; then
+        state=$(systemctl show -p LoadState --value power-profiles-daemon.service) || return 1
+        if [[ $state != masked && $state != not-found ]]; then
+            echo 'Full access requires an explicit handover from power-profiles-daemon.' >&2
+            return 1
+        fi
+        for unit in power-profiles-daemon tuned tuned-ppd tlp; do
+            if systemctl is-active --quiet "$unit.service"; then
+                echo "Resolve active power manager $unit before starting Kestrel." >&2
+                return 1
+            fi
+        done
+    fi
+    if [[ $scope == mode ]]; then return 0; fi
+    local -a args=()
+    if [[ $scope != full ]]; then args+=("legacy_rgb=$model_code"); fi
+    modprobe kestrel_wmi "${args[@]}" || return 1
+    version=$(sed -n 's/^PACKAGE_VERSION="\([0-9.]*\)"$/\1/p' driver/dkms.conf)
+    if [[ ! -d $sys/devices/platform/kestrel-wmi/driver || -z $version ||
+          $(cat "$sys/module/kestrel_wmi/version") != "$version" ]]; then
+        echo 'Driver missing or version changed. Check dkms status and reboot.' >&2
+        return 1
+    fi
+    if [[ $scope != full ]]; then
+        param=$sys/module/kestrel_wmi/parameters/legacy_rgb
+        [[ -r $param && $(<"$param") == "$model_code" ]] &&
+            grep -q '[a-z]' "$sys/devices/platform/kestrel-wmi/kbd_effect" || return 1
+    fi
+}
+
+if [[ ${BASH_SOURCE[0]} == "$0" ]]; then
+    export PATH=/usr/bin
+    cd /usr/lib/kestrel-acer
+    source tools/compatibility.sh
+    grant=/etc/kestrel/hardware-access
+    if (( $# == 0 )); then
+        check_hardware /sys
+        echo "Access candidate: $model_code $scope"
+        echo "Read /usr/share/doc/kestrel-acer/README.md before activation."
+    elif [[ $1 == --approve && $# == 3 && $EUID == 0 ]]; then
+        validate_access /sys "$2 $3"
+        [[ -d /etc/kestrel ]] || install -d -m755 /etc/kestrel
+        printf '%s %s\n' "$model_code" "$scope" | install -m600 /dev/stdin "$grant"
+    elif [[ $1 == --start && $# == 1 && $EUID == 0 ]]; then
+        [[ -f $grant ]] || { echo 'Missing administrator approval.' >&2; exit 1; }
+        validate_access /sys "$(<"$grant")"
+        if [[ $scope == full && ! /etc/dbus-1/system.d/kestrel-acer-power.conf -ef power.conf ]]; then
+            echo 'Missing full-access D-Bus policy. See the package README.' >&2
+            exit 1
+        fi
+    else
+        echo 'Usage: kestrel-acer-check | sudo kestrel-acer-check --approve MODEL SCOPE' >&2
+        exit 2
+    fi
+fi

@@ -1,0 +1,78 @@
+# Maintainer: RDTUTORIAL <https://github.com/RDTUTORIAL/Kestrel/issues>
+pkgname=kestrel-acer
+pkgver=0.1.1
+pkgrel=1
+pkgdesc="Fan, lighting and power controls for supported Acer Predator and Nitro laptops"
+arch=('x86_64')
+url="https://github.com/RDTUTORIAL/Kestrel"
+license=('GPL-2.0-only' 'GPL-3.0-or-later' 'OFL-1.1')
+depends=('bash' 'dbus' 'dkms' 'fontconfig' 'libgcc' 'glibc' 'hicolor-icon-theme' 'kmod' 'libglvnd' 'libxkbcommon' 'polkit' 'systemd' 'wayland')
+makedepends=('cargo')
+optdepends=('libxkbcommon-x11: X11 desktop support'
+            'linux-headers: DKMS for the standard Arch kernel'
+            'linux-lts-headers: DKMS for the LTS kernel')
+options=('!debug')
+source=("$url/releases/download/v$pkgver/Kestrel-$pkgver-linux-source.tar.gz"
+        kestrel-acer-check README.md)
+sha256sums=('af22f125ede591cfee917037caa70a3b5b41991b008def3834e6edc007ed2311'
+            'cad362b854bcafcdae0104a013bd93d29f0e79c19b49df1d21055f8c733bc82c'
+            '9285203b2876a2ef3289caad344407dbfda954f106cfdcbb93c810b71798aab3')
+
+prepare() {
+    cd "Kestrel-$pkgver"
+    cargo fetch --locked --target "$CARCH-unknown-linux-gnu"
+}
+
+build() {
+    cd "Kestrel-$pkgver"
+    # Keep local checkout and Cargo paths out of shipped panic messages.
+    local flags
+    read -ra flags <<< "${RUSTFLAGS:-}"
+    flags+=("--remap-path-prefix=$srcdir=/usr/src/$pkgname"
+            "--remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=/usr/src/cargo")
+    local IFS=$'\x1f'
+    CARGO_ENCODED_RUSTFLAGS="${flags[*]}" cargo build --frozen --release --workspace
+}
+
+check() {
+    cd "Kestrel-$pkgver"
+    make -C tests check
+    bash tests/installer.sh
+    bash tests/terminal-installer.sh
+    # Slint ElementHandle tests require the GUI build script’s debug assertions.
+    export CARGO_PROFILE_DEV_DEBUG=0
+    cargo build --frozen -p kestreld
+    cargo test --frozen --workspace
+}
+
+package() {
+    cd "Kestrel-$pkgver"
+    local version
+    version=$(sed -n 's/^PACKAGE_VERSION="\([0-9.]*\)"$/\1/p' driver/dkms.conf)
+    [[ -n $version ]] || return 1
+    source tools/compatibility.sh
+    install -Dm644 "${driver_files[@]}" -t "$pkgdir/usr/src/kestrel-wmi-$version"
+    # Suppress udev DMI autoload. The approved helper loads by explicit name.
+    echo "blacklist kestrel_wmi" | install -Dm644 /dev/stdin "$pkgdir/usr/lib/modprobe.d/kestrel-acer.conf"
+    install -Dm644 tools/{inventory,compatibility}.sh -t "$pkgdir/usr/lib/$pkgname/tools"
+    ln -s "../../src/kestrel-wmi-$version" "$pkgdir/usr/lib/$pkgname/driver"
+    install -Dm755 "$srcdir/kestrel-acer-check" -t "$pkgdir/usr/bin"
+    install -Dm644 "$srcdir/README.md" -t "$pkgdir/usr/share/doc/$pkgname"
+    install -Dm755 target/release/kestrel "$pkgdir/usr/bin/kestrel-acer"
+    install -Dm755 target/release/{kestrelctl,kestreld} -t "$pkgdir/usr/bin"
+    install -Dm644 data/org.kestrel.Kestrel.desktop -t "$pkgdir/usr/share/applications"
+    sed -i 's/^Exec=kestrel$/Exec=kestrel-acer/' "$pkgdir/usr/share/applications/org.kestrel.Kestrel.desktop"
+    install -Dm644 crates/kestrel-gui/ui/assets/emblem.svg \
+        "$pkgdir/usr/share/icons/hicolor/scalable/apps/org.kestrel.Kestrel.svg"
+    install -Dm644 data/org.kestrel.policy -t "$pkgdir/usr/share/polkit-1/actions"
+    install -Dm644 data/org.kestrel.Daemon1.conf -t "$pkgdir/usr/share/dbus-1/system.d"
+    # Opt in to the extra power-profile names only on full installations.
+    sed -i '/PowerProfiles/d' "$pkgdir/usr/share/dbus-1/system.d/org.kestrel.Daemon1.conf"
+    sed '/org.kestrel.Daemon1/d' data/org.kestrel.Daemon1.conf > "$pkgdir/usr/lib/$pkgname/power.conf"
+    install -Dm644 data/kestreld.service -t "$pkgdir/usr/lib/systemd/system"
+    sed -i -e 's|^Conflicts=.*|ConditionPathExists=/etc/kestrel/hardware-access|' \
+        -e '/^ExecStart=/i ExecStartPre=/usr/bin/kestrel-acer-check --start' \
+        "$pkgdir/usr/lib/systemd/system/kestreld.service"
+    install -Dm644 LICENSE LICENSE-GPL-3.0 crates/kestrel-gui/ui/assets/fonts/*-OFL.txt \
+        -t "$pkgdir/usr/share/licenses/$pkgname"
+}
