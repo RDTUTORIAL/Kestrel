@@ -142,6 +142,9 @@ and CPU energy preference writes are disabled.
 
 ## Deployment and recovery
 
+**Installed with pacman?** Use the [Arch package recovery steps](../packaging/aur/README.md#recovery-and-removal).
+The following instructions apply only to manual installations.
+
 After a passing check, close the GUI, wait for any calibration to finish
 and run `./install.sh`. Confirm only from a checkout you trust. The trial
 kernel build and Cargo run as the desktop user. The privileged step repeats

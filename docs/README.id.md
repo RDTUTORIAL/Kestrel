@@ -4,7 +4,7 @@ Dengan Kestrel, kamu bisa mengatur kipas CPU dan GPU, mode performa,
 lampu RGB keyboard, logo, dan batas pengisian baterai pada laptop Acer
 yang kompatibel. Aplikasi ini tersedia dalam bahasa Indonesia dan Inggris.
 
-[English](../README.md) · [Unduh kode sumber rilis terbaru](https://github.com/RDTUTORIAL/Kestrel/releases/latest)
+[English](../README.md) · [Unduh rilis terbaru](https://github.com/RDTUTORIAL/Kestrel/releases/latest)
 
 ![Panel performa Kestrel dengan contoh suhu dan kecepatan kipas](images/performance-id.png)
 
@@ -14,6 +14,29 @@ Baru **Acer Predator Helios Neo 16 PHN16-72 dengan Arch Linux** yang diuji
 langsung. Pengujian Ubuntu, Debian, dan Fedora terbatas pada kontainer dan
 kompilasi driver. Beberapa model Predator dan Nitro lama hanya mendukung
 fitur eksperimental. Contohnya, Nitro AN515-57 hanya tercantum untuk RGB.
+
+## Paket Arch Linux x86_64
+
+Unduh [paket pacman v0.1.1](https://github.com/RDTUTORIAL/Kestrel/releases/download/v0.1.1/kestrel-acer-0.1.1-1-x86_64.pkg.tar.zst) dan
+[checksum SHA-256](https://github.com/RDTUTORIAL/Kestrel/releases/download/v0.1.1/kestrel-acer-0.1.1-1-x86_64.pkg.tar.zst.sha256) ke folder yang sama.
+Pasang header sesuai kernel, misalnya `linux-headers` atau `linux-lts-headers`.
+Jika sebelumnya memasang dari kode sumber, [baca langkah migrasi](../packaging/aur/README.md#before-installing)
+dulu. Jalankan perintah berikut di folder unduhan.
+
+```sh
+sha256sum -c kestrel-acer-0.1.1-1-x86_64.pkg.tar.zst.sha256 &&
+  sudo pacman -U ./kestrel-acer-0.1.1-1-x86_64.pkg.tar.zst &&
+  kestrel-acer-check
+```
+
+**Aktivasi dilakukan terpisah.** Ikuti [panduan aktivasi](../packaging/aur/README.md#check-support)
+sesuai kode model dan fitur yang ditampilkan. Hanya akses penuh yang
+menggantikan layanan profil daya desktop. Jalankan `kestrel-acer` atau pilih
+**Kestrel** di menu aplikasi. Untuk memperbarui, unduh paket baru dari
+GitHub Releases dan gunakan `pacman -U`. Untuk menghapus paket, ikuti
+[panduan pemulihan](../packaging/aur/README.md#recovery-and-removal).
+
+## Instalasi dari kode sumber
 
 Jalankan perintah ini sebagai pengguna biasa. Pemeriksaan tidak mengubah
 pengaturan laptop.

@@ -2,7 +2,8 @@
 
 [Install Kestrel](../README.md#installation) · [Check compatibility](compatibility.md) · [Remove Kestrel](compatibility.md#deployment-and-recovery)
 
-Open **Kestrel** from the application menu or run `kestrel` in a terminal.
+Open **Kestrel** from the application menu. In a terminal, use `kestrel-acer`
+for the Arch package or `kestrel` for a source installation.
 The features below describe full support on the PHN16-72. For older laptops,
 see [experimental support](compatibility.md#limited-installation).
 

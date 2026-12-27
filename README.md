@@ -5,7 +5,9 @@ and limit battery charging on supported Acer gaming laptops. The desktop app
 uses Rust and Slint. You can also manage settings from the terminal with
 `kestrelctl`.
 
-[Download the latest source release](https://github.com/RDTUTORIAL/Kestrel/releases/latest) · [Check your model](docs/compatibility.md) · [Bahasa Indonesia](docs/README.id.md)
+[![Arch Linux x86_64](https://img.shields.io/badge/Arch_Linux-x86__64-1793D1?logo=archlinux&logoColor=white)](#arch-linux-x86_64)
+
+[Download the latest release](https://github.com/RDTUTORIAL/Kestrel/releases/latest) · [Check your model](docs/compatibility.md) · [Bahasa Indonesia](docs/README.id.md)
 
 ![Kestrel showing CPU and GPU temperatures, performance modes and fan controls with sample readings](docs/images/performance.png)
 
@@ -19,6 +21,30 @@ lighting or a limited set of power modes. Check the [model list](docs/compatibil
 before installing. A similar model name does not guarantee the same controls.
 
 ## Installation
+
+### Arch Linux x86_64
+
+Download the [v0.1.1 pacman package](https://github.com/RDTUTORIAL/Kestrel/releases/download/v0.1.1/kestrel-acer-0.1.1-1-x86_64.pkg.tar.zst) and
+[SHA-256 checksum](https://github.com/RDTUTORIAL/Kestrel/releases/download/v0.1.1/kestrel-acer-0.1.1-1-x86_64.pkg.tar.zst.sha256) into the same folder.
+Install the headers for your kernel first (`linux-headers` for `linux`,
+`linux-lts-headers` for `linux-lts`). If you already installed Kestrel
+from source, [prepare for migration](packaging/aur/README.md#before-installing)
+before running these commands in the download folder.
+
+```sh
+sha256sum -c kestrel-acer-0.1.1-1-x86_64.pkg.tar.zst.sha256 &&
+  sudo pacman -U ./kestrel-acer-0.1.1-1-x86_64.pkg.tar.zst &&
+  kestrel-acer-check
+```
+
+**Activation is separate.** Follow the [Arch activation guide](packaging/aur/README.md#check-support)
+for the exact model and access level reported by the check. Only full access
+replaces desktop power management. Launch **Kestrel** from the application
+menu or run `kestrel-acer`. Get updates from GitHub Releases and install
+them with `pacman -U`. [Package removal](packaging/aur/README.md#recovery-and-removal)
+also uses pacman.
+
+### Install from source
 
 Follow the instructions on the [release page](https://github.com/RDTUTORIAL/Kestrel/releases/latest)
 or clone the repository. Run the hardware check as your regular user.
@@ -43,8 +69,8 @@ Switch between English and Indonesian in the top bar.
 ### Can I use Acer PredatorSense on Linux?
 
 Kestrel is an independent Linux alternative. It runs natively and does not
-require the Windows PredatorSense application. To decide whether it fits
-your laptop, run `./install.sh --list` and compare the model code with yours.
+require the Windows PredatorSense application. Check the
+[model list](docs/compatibility.md#legacy-acer-models) for your exact model code.
 
 ### How do I control Acer Predator fans on Linux?
 
@@ -71,9 +97,8 @@ from an RGB listing. [Read about limited installation](docs/compatibility.md#lim
 
 ### How do I install Kestrel on Arch Linux?
 
-Install the [build requirements](docs/compatibility.md#setup), including headers
-for your kernel (`linux-headers` for `linux`, `linux-lts-headers` for `linux-lts`).
-Then follow the [installation steps](#installation) above.
+Use the [Arch package](#arch-linux-x86_64) from GitHub Releases. It includes
+the desktop app, CLI, daemon and DKMS sources. No AUR account is required.
 
 ### Does Kestrel work on Ubuntu, Fedora or Debian?
 
