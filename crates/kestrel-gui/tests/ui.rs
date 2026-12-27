@@ -45,9 +45,8 @@ fn private_bus() -> (Process, String) {
 }
 
 fn start_daemon(sys: &FakeSysfs, address: &str) -> Process {
-    // Cargo provides CARGO_BIN_EXE_* only for binaries in the package under test.
-    let test = std::env::current_exe().unwrap();
-    let daemon = test.parent().unwrap().parent().unwrap().join("kestreld");
+    // The GUI and daemon share a profile directory. Cargo's test output layout varies.
+    let daemon = std::path::Path::new(env!("CARGO_BIN_EXE_kestrel")).with_file_name("kestreld");
     Process(
         Command::new(daemon)
             .arg("--session")

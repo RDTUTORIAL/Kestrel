@@ -1,6 +1,6 @@
 # Kestrel for Arch Linux
 
-Local candidate for x86_64. The desktop entry is **Kestrel**. Run
+Prebuilt packages for x86_64 are available on [GitHub Releases](https://github.com/RDTUTORIAL/Kestrel/releases/latest). The desktop entry is **Kestrel**. Run
 `kestrel-acer` as your desktop user. The unrelated `kestrel` executable
 belongs to a different project.
 
@@ -18,10 +18,11 @@ it belongs to your manual installation. Check for leftover unowned files
 in /usr/src/kestrel-wmi-0.2.1 and /usr/share/licenses/kestrel-gui.
 Stop on file conflicts. Never force overwrites or mix installers.
 
-Build in a copy of this package directory as an ordinary user with
-base-devel installed. Review PKGBUILD and the check script first.
-Run `makepkg -si` to build and install on a target machine. Installation
-alone does not enable the daemon. Do not run the upstream install.sh.
+For a prebuilt package, verify its .sha256 file and install the matching
+.pkg.tar.zst with `sudo pacman -U`. To build from the recipe instead,
+review PKGBUILD and the check script, install base-devel and run
+`makepkg -si` as an ordinary user in a copy of this directory. Neither
+method enables the daemon. Do not run the upstream install.sh.
 
 ## Check support
 

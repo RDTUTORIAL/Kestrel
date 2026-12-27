@@ -30,6 +30,6 @@ pkgbase = kestrel-acer
 	source = README.md
 	sha256sums = af22f125ede591cfee917037caa70a3b5b41991b008def3834e6edc007ed2311
 	sha256sums = cad362b854bcafcdae0104a013bd93d29f0e79c19b49df1d21055f8c733bc82c
-	sha256sums = 9285203b2876a2ef3289caad344407dbfda954f106cfdcbb93c810b71798aab3
+	sha256sums = ef7819b3815b63575263199c33ba0e2e8ecd9d48c08e40858ab54ad3594d666d
 
 pkgname = kestrel-acer

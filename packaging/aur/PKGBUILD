@@ -16,10 +16,16 @@ source=("$url/releases/download/v$pkgver/Kestrel-$pkgver-linux-source.tar.gz"
         kestrel-acer-check README.md)
 sha256sums=('af22f125ede591cfee917037caa70a3b5b41991b008def3834e6edc007ed2311'
             'cad362b854bcafcdae0104a013bd93d29f0e79c19b49df1d21055f8c733bc82c'
-            '9285203b2876a2ef3289caad344407dbfda954f106cfdcbb93c810b71798aab3')
+            'ef7819b3815b63575263199c33ba0e2e8ecd9d48c08e40858ab54ad3594d666d')
 
 prepare() {
     cd "Kestrel-$pkgver"
+    # Backport the test-only Cargo path fix to the published 0.1.1 sources.
+    if [[ $pkgver == 0.1.1 ]]; then
+        sed -i '/let test = std::env::current_exe()/d
+            /let daemon = test.parent()/c\    let daemon = std::path::Path::new(env!("CARGO_BIN_EXE_kestrel")).with_file_name("kestreld");' \
+            crates/kestrel-gui/tests/ui.rs
+    fi
     cargo fetch --locked --target "$CARCH-unknown-linux-gnu"
 }
 
