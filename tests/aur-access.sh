@@ -21,7 +21,7 @@ echo balanced > "$platform/platform_profile"
 echo 'quiet balanced performance' > "$platform/platform_profile_choices"
 echo acer > "$fan/name"
 touch "$fan"/{fan1_input,fan2_input,pwm1,pwm2,pwm1_enable,pwm2_enable}
-echo 0.2.1 > "$module/version"
+sed -n 's/^PACKAGE_VERSION="\([0-9.]*\)"$/\1/p' driver/dkms.conf > "$module/version"
 echo static > "$dev/kbd_effect"
 for guid in $(awk '/^#define KESTREL_GUID_(GAMING|APGE|BATT)[[:space:]]/ {gsub(/"/,"",$3);print $3}' driver/kestrel.h); do
     mkdir "$wmi/$guid-00"
@@ -55,7 +55,7 @@ echo other > "$provider/name"
 expect 1 'Predator PH315-52' 'PH315-52 mode'
 expect 0 'Predator PHN16-72' 'PHN16-72 full'
 power_state=loaded expect 1 'Predator PHN16-72' 'PHN16-72 full'
-echo 0.2.0 > "$module/version"
+echo stale > "$module/version"
 expect 1 'Predator PHN16-72' 'PHN16-72 full'
 expect 1 'Predator PH315-52' 'PH315-52 rgb'
 echo 'Full and limited package access checks passed'

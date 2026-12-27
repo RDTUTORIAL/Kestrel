@@ -48,3 +48,18 @@ The transaction test checks file conflicts, package ownership, DKMS status
 and profile retention. The container does not boot systemd or load the
 module. Separately test a real reboot, power service handover, kernel
 upgrade and device behaviour on a dedicated laptop before publication.
+
+## GitHub Releases
+
+The [Arch workflow](../.github/workflows/arch-release.yml) builds published
+stable tags named `vX.Y.Z`. The workspace version must match. Keep the
+package recipe, helper checksums and .SRCINFO in sync. The workflow uses
+the tagged Git archive as its source, setting the version and archive
+checksum only in a temporary copy of PKGBUILD. It preserves pkgrel.
+
+Use **Actions → Arch Linux package → Run workflow** with an existing tag
+to test a build without publishing. The selected workflow branch supplies
+the packaging files, so pick a revision compatible with that tag. The
+result is the `arch-package` artifact. Only the release event uploads the
+package and its .sha256 sidecar to a public release. Existing assets are
+never overwritten. A release must allow adding assets after publication.

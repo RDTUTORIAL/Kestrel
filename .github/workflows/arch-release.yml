@@ -1,0 +1,80 @@
+name: Arch Linux package
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing stable tag to build without publishing (vX.Y.Z)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: github.event_name == 'workflow_dispatch' || !github.event.release.prerelease
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      TAG: ${{ inputs.tag || github.event.release.tag_name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Archive the tagged source
+        run: |
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          commit=$(git rev-parse --verify "refs/tags/$TAG^{commit}")
+          if [[ "$GITHUB_EVENT_NAME" == release ]]; then
+            [[ "$commit" == "$GITHUB_SHA" ]]
+          fi
+          mkdir dist
+          git archive --format=tar.gz --prefix="Kestrel-${TAG#v}/" "$commit" > source.tar.gz
+      - name: Build and test in Arch Linux
+        run: |
+          docker run --rm -e TAG -v "$PWD:/repo:ro" -v "$PWD/dist:/out" \
+            archlinux:base-devel@sha256:9ab5aada7a50a0605f5ec839d8f8ea9213b64739cc9a0e4785d63f3b076eff28 \
+            bash -euc '
+              pacman -Syu --noconfirm --needed rust dbus dkms fontconfig hicolor-icon-theme \
+                kmod libglvnd libxkbcommon polkit systemd wayland desktop-file-utils
+              useradd -m builder
+              cd /home/builder
+              cp /repo/source.tar.gz "Kestrel-${TAG#v}-linux-source.tar.gz"
+              runuser -u builder -- bash /repo/packaging/build-release.sh "$TAG"
+              cp dist/* /out/
+            '
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: arch-package
+          path: dist/
+          if-no-files-found: error
+          compression-level: 0
+
+  publish:
+    if: github.event_name == 'release'
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: arch-package
+          path: dist
+      - name: Attach the package and checksum without overwriting assets
+        working-directory: dist
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          packages=(kestrel-acer-"${TAG#v}"-*-x86_64.pkg.tar.zst)
+          [[ ${#packages[@]} == 1 && -f ${packages[0]} ]]
+          pkg=${packages[0]}
+          sha256sum "$pkg" | cmp - "$pkg.sha256"
+          gh release upload "$TAG" "$pkg" "$pkg.sha256" --repo "$GITHUB_REPOSITORY"
